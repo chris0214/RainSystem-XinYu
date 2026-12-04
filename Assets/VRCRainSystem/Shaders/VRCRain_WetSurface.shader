@@ -2,7 +2,6 @@ Shader "VRCRain/Surface/LitWetSurface"
 {
     Properties
     {
-        [Header(Base Surface PBR)]
         _Color ("Base Color", Color) = (0.52, 0.53, 0.55, 1.0)
         _MainTex ("Albedo (RGB)", 2D) = "white" {}
         [Normal] _BumpMap ("Surface Normal Map", 2D) = "bump" {}
@@ -10,14 +9,12 @@ Shader "VRCRain/Surface/LitWetSurface"
         _Glossiness ("Dry Smoothness", Range(0.0, 1.0)) = 0.25
         _Metallic ("Metallic", Range(0.0, 1.0)) = 0.0
 
-        [Header(Rain System Textures)]
         [NoScaleOffset] _PuddleMaskTex ("Puddle Basin & Distortion Mask", 2D) = "gray" {}
         [NoScaleOffset] [Normal] _PuddleWindNormal ("Puddle Micro Surface Normal", 2D) = "bump" {}
         [NoScaleOffset] _FlowRainArray ("Houdini 5-Layer Flow Texture2DArray", 2DArray) = "" {}
         [NoScaleOffset] _FlowMotionArray ("Houdini 5-Layer Optical Flow Motion Array (1K)", 2DArray) = "" {}
         _FlowMotionScale ("Optical Flow Warp Strength", Range(0.0, 1.5)) = 1.0
 
-        [Header(Quality and Coordinate Mode)]
         [KeywordEnum(High, Lite)] _VRCRAIN_QUALITY ("Rain Shader Quality Tier", Float) = 0
         [Toggle] _UseLocalUV ("Moving Object Mode (Lock Rain to Mesh UV)", Float) = 0
         [Toggle] _UseRoofOcclusion ("Auto Dry Under Roofs (Depth Map)", Float) = 1.0
@@ -27,25 +24,32 @@ Shader "VRCRain/Surface/LitWetSurface"
         _SlopeCutoff ("Slope Puddle Cutoff (Normal Y)", Range(0.5, 0.98)) = 0.85
         _SlopeFalloff ("Slope Puddle Falloff", Range(0.02, 0.3)) = 0.08
         _WetDarkening ("Porous Surface Darkening", Range(0.2, 1.0)) = 0.44
+        _WetSmoothness ("Damp Surface Smoothness", Range(0.2, 0.98)) = 0.62
+        _PuddleSmoothness ("Standing Puddle Smoothness", Range(0.5, 0.99)) = 0.98
+        _PuddleFlatten ("Puddle Normal Flattening", Range(0.0, 1.0)) = 0.98
         _PuddleTint ("Standing Puddle Water Tint", Color) = (0.05, 0.07, 0.09, 1.0)
         _PuddleTintStrength ("Puddle Water Opacity", Range(0.0, 1.0)) = 0.42
 
-        [Header(Continuous Analytical Capillary Ripples and Wind)]
         _RippleTiling ("Rain Ripple World Cell Density", Range(0.2, 4.0)) = 1.45
         _RippleSpeed ("Rain Ripple Expansion Speed (Hz)", Range(0.1, 3.0)) = 0.85
         _RippleStrength ("Rain Ripple Normal Intensity", Range(0.0, 1.5)) = 0.24
         _RippleCrestHighlight ("Ripple Impact Glint Strength", Range(0.0, 1.5)) = 0.16
+        _FootRippleStrength ("Footstep Puddle Wake Strength", Range(0.0, 2.0)) = 1.0
         _WindRippleTiling ("Wind Wave World Tiling", Range(0.1, 3.0)) = 0.85
         _WindRippleSpeed ("Wind Wave Scroll Speed", Range(0.05, 2.0)) = 0.35
         _WindRippleStrength ("Micro Surface Tension (0=Mirror Puddle)", Range(0.0, 0.08)) = 0.0
 
-        [Header(Triplanar Wall Water Drips)]
         [Toggle] _EnableWallDrips ("Enable Wall & Pillar Drips", Float) = 1.0
-        _DripScale ("Wall Drip World Scale", Range(0.2, 4.0)) = 1.25
+        _DripDensity ("Wall & Slope Flow Density", Range(0.0, 2.0)) = 1.0
+        _FlowLayerBias ("Flow Tier Manual Offset (-4 to +4)", Range(-4.0, 4.0)) = 0.0
+        _DripScale ("Wall Drip Droplet Size Scale", Range(0.2, 4.0)) = 1.25
+        _DripAspect ("Vertical Streak Stretch", Range(0.3, 3.0)) = 1.0
         _DripSpeed ("Wall Drip Slide Speed", Range(0.05, 2.0)) = 0.42
-        _DripStrength ("Wall Drip Normal Intensity", Range(0.0, 1.0)) = 0.38
+        _DripStrength ("Wall Drip Normal Intensity", Range(0.0, 2.0)) = 0.45
+        _DripTrailDarken ("Wet Trail Darkening", Range(0.0, 1.0)) = 0.42
+        _DripTrailGloss ("Wet Trail Specular Smoothness", Range(0.4, 0.99)) = 0.95
+        _DripSlopeStart ("Minimum Slope Threshold (1 - Normal.y)", Range(0.0, 0.5)) = 0.08
 
-        [Header(Editor Preview Fallbacks when Not in Play Mode)]
         _FallbackRain ("Preview Rain Intensity", Range(0.0, 1.0)) = 0.78
         _FallbackWetness ("Preview Surface Wetness", Range(0.0, 1.0)) = 0.88
         _FallbackPuddle ("Preview Puddle Depth", Range(0.0, 1.0)) = 0.78
@@ -82,6 +86,9 @@ Shader "VRCRain/Surface/LitWetSurface"
         float _SlopeCutoff;
         float _SlopeFalloff;
         float _WetDarkening;
+        float _WetSmoothness;
+        float _PuddleSmoothness;
+        float _PuddleFlatten;
         fixed4 _PuddleTint;
         float _PuddleTintStrength;
 
@@ -89,14 +96,21 @@ Shader "VRCRain/Surface/LitWetSurface"
         float _RippleSpeed;
         float _RippleStrength;
         float _RippleCrestHighlight;
+        float _FootRippleStrength;
         float _WindRippleTiling;
         float _WindRippleSpeed;
         float _WindRippleStrength;
 
         float _EnableWallDrips;
+        float _DripDensity;
+        float _FlowLayerBias;
         float _DripScale;
+        float _DripAspect;
         float _DripSpeed;
         float _DripStrength;
+        float _DripTrailDarken;
+        float _DripTrailGloss;
+        float _DripSlopeStart;
 
         float _FallbackRain;
         float _FallbackWetness;
@@ -145,6 +159,9 @@ Shader "VRCRain/Surface/LitWetSurface"
             rIn.slopeCutoff = _SlopeCutoff;
             rIn.slopeFalloff = _SlopeFalloff;
             rIn.wetDarkening = _WetDarkening;
+            rIn.wetSmoothness = _WetSmoothness;
+            rIn.puddleSmoothness = _PuddleSmoothness;
+            rIn.puddleFlatten = _PuddleFlatten;
             rIn.puddleTint = _PuddleTint.rgb;
             rIn.puddleTintStrength = _PuddleTintStrength;
 
@@ -152,14 +169,21 @@ Shader "VRCRain/Surface/LitWetSurface"
             rIn.rippleSpeed = _RippleSpeed;
             rIn.rippleStrength = _RippleStrength;
             rIn.rippleCrestHighlight = _RippleCrestHighlight;
+            rIn.footRippleStrength = _FootRippleStrength;
             rIn.windRippleTiling = _WindRippleTiling;
             rIn.windRippleSpeed = _WindRippleSpeed;
             rIn.windRippleStrength = _WindRippleStrength;
 
             rIn.enableWallDrips = _EnableWallDrips;
+            rIn.dripDensity = _DripDensity;
+            rIn.flowLayerBias = _FlowLayerBias;
             rIn.dripScale = _DripScale;
+            rIn.dripAspect = _DripAspect;
             rIn.dripSpeed = _DripSpeed;
             rIn.dripStrength = _DripStrength;
+            rIn.dripTrailDarken = _DripTrailDarken;
+            rIn.dripTrailGloss = _DripTrailGloss;
+            rIn.dripSlopeStart = _DripSlopeStart;
 
             VRCRain_ApplyWetnessAndPuddles(
                 rIn,

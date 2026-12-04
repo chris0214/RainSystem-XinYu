@@ -1,4 +1,4 @@
-# VRCRainSystem v1.3.4 — VRChat PCVR 世界快速接入指南
+# VRCRainSystem v1.3.5 — VRChat PCVR 世界快速接入指南
 
 一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11）** 的 100% 自包含写实降雨系统（零外部依赖）。核心雨滴、水花、体积雨雾、屋檐水帘、斜坡 5 层光流流水与可开合日系透明雨伞均由 Houdini 22 离线烘焙与程序化生成。
 

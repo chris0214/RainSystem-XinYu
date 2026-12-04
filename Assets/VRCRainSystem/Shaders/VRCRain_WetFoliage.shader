@@ -2,7 +2,6 @@ Shader "VRCRain/Foliage/LitWetFoliage"
 {
     Properties
     {
-        [Header(Base Foliage PBR)]
         _Color ("Foliage Tint", Color) = (0.86, 0.94, 0.84, 1.0)
         _MainTex ("Leaf Albedo (RGB) Cutout Alpha (A)", 2D) = "white" {}
         [Normal] _BumpMap ("Leaf Vein Normal Map", 2D) = "bump" {}
@@ -11,20 +10,17 @@ Shader "VRCRain/Foliage/LitWetFoliage"
         _Glossiness ("Dry Leaf Smoothness", Range(0.0, 1.0)) = 0.24
         _Metallic ("Metallic", Range(0.0, 0.5)) = 0.0
 
-        [Header(Storm Wind Sway and Raindrop Impact Patter)]
         _WindSwayStrength ("Storm Wind Branch Sway (m)", Range(0.0, 0.35)) = 0.11
         _WindFlutterFreq ("Leaf Wind Flutter Speed", Range(0.5, 6.0)) = 2.4
         _RainPatterStrength ("Raindrop Hit Leaf Tremor (m)", Range(0.0, 0.045)) = 0.014
         _RainPatterFreq ("Raindrop Patter Cadence", Range(4.0, 28.0)) = 15.0
 
-        [Header(Rain Wetness Gloss and Backlit Translucency)]
-        [Toggle] _UseRoofOcclusion ("Auto Dry & Still Under Roofs/Umbrellas", Float) = 1.0
+        [Toggle] _UseRoofOcclusion ("Auto Dry & Still Under Roofs", Float) = 1.0
         _WetDarkening ("Soaked Foliage Darkening", Range(0.35, 1.0)) = 0.62
         _WetSmoothness ("Soaked Leaf Specular Smoothness", Range(0.4, 0.96)) = 0.86
         _TranslucencyColor ("Backlit Subsurface Tint", Color) = (0.34, 0.52, 0.24, 1.0)
         _TranslucencyStrength ("Backlit Rain Glow Strength", Range(0.0, 1.5)) = 0.32
 
-        [Header(Standalone Editor Fallback)]
         _FallbackRain ("Fallback Rain Intensity", Range(0.0, 1.0)) = 0.85
         _FallbackWetness ("Fallback Wetness", Range(0.0, 1.0)) = 0.90
     }

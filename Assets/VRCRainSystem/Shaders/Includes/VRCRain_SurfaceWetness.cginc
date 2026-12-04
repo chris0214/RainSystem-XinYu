@@ -26,6 +26,9 @@ struct VRCRainSurfaceInputs
     float slopeCutoff;
     float slopeFalloff;
     float wetDarkening;
+    float wetSmoothness;
+    float puddleSmoothness;
+    float puddleFlatten;
     float3 puddleTint;
     float puddleTintStrength;
 
@@ -33,15 +36,22 @@ struct VRCRainSurfaceInputs
     float rippleSpeed;
     float rippleStrength;
     float rippleCrestHighlight;
+    float footRippleStrength;
     float windRippleTiling;
     float windRippleSpeed;
     float windRippleStrength;
 
     // Wall / Sloped Drips settings
     float enableWallDrips;
+    float dripDensity;
+    float flowLayerBias;
     float dripScale;
+    float dripAspect;
     float dripSpeed;
     float dripStrength;
+    float dripTrailDarken;
+    float dripTrailGloss;
+    float dripSlopeStart;
 };
 
 // =============================================================================
@@ -227,6 +237,8 @@ inline void VRCRain_EvalHoudiniFlowArray(
     float2 dUVx,
     float2 dUVy,
     float rainRate,
+    float dripDensity,
+    float flowLayerBias,
     float speedMult,
     out float2 normalXY,
     out float dropMask,
@@ -236,13 +248,13 @@ inline void VRCRain_EvalHoudiniFlowArray(
     dropMask = 0.0;
     wipeMask = 0.0;
 
-    float act = saturate(rainRate);
-    if (act <= 0.01)
+    float effDensity = saturate(rainRate * max(0.0, dripDensity));
+    if (effDensity <= 0.005)
     {
         return;
     }
 
-    float layerPos = clamp(act * 4.0, 0.0, 4.0);
+    float layerPos = clamp(effDensity * 4.0 + flowLayerBias, 0.0, 4.0);
     int sliceA = (int)floor(layerPos);
     int sliceB = min(sliceA + 1, 4);
     float blendW = frac(layerPos);
@@ -262,10 +274,14 @@ inline void VRCRain_EvalHoudiniFlowArray(
         }
     #endif
 
-    float fadeIn = smoothstep(0.0, 0.14, act);
-    dropMask = smoothstep(0.06, 0.24, (float)packed.a) * fadeIn;
-    wipeMask = saturate(max(dropMask, (float)packed.b * 0.88)) * fadeIn;
-    normalXY = ((float2)packed.rg * 2.0 - 1.0) * (dropMask * 1.45);
+    float overBoost = saturate(dripDensity - 1.0);
+    float dropLo = lerp(0.14, 0.03, saturate(dripDensity * 0.68));
+    float dropHi = dropLo + lerp(0.20, 0.14, overBoost);
+    float fadeIn = smoothstep(0.0, 0.16, effDensity);
+
+    dropMask = smoothstep(dropLo, dropHi, (float)packed.a) * fadeIn;
+    wipeMask = saturate(max(dropMask, (float)packed.b * lerp(0.55, 1.05, saturate(dripDensity * 0.72)))) * fadeIn;
+    normalXY = ((float2)packed.rg * 2.0 - 1.0) * (dropMask * lerp(1.25, 1.75, overBoost));
 }
 
 inline half3 VRCRain_PerturbWorldToTangent(half3 baseTangentNormal, float3 worldDelta, float3 T, float3 B)
@@ -335,8 +351,8 @@ inline void VRCRain_ApplyWetnessAndPuddles(
     albedo *= lerp(1.0, inp.wetDarkening, dampMask * porousFactor);
     albedo = lerp(albedo, albedo * 0.60 + inp.puddleTint * 0.40, puddleMask * inp.puddleTintStrength);
 
-    // Calm mirror water flattens underlying asphalt/stone micro-bump completely inside puddles
-    tangentNormal = normalize(lerp(tangentNormal, half3(0.0, 0.0, 1.0), puddleMask * 0.99));
+    // Calm mirror water flattens underlying asphalt/stone micro-bump inside puddles
+    tangentNormal = normalize(lerp(tangentNormal, half3(0.0, 0.0, 1.0), puddleMask * saturate(inp.puddleFlatten)));
 
     // 3. Synchronized Continuous Analytical Multi-Layer Voronoi Raindrop Ripples!
     float3 worldWaterDelta = float3(0.0, 0.0, 0.0);
@@ -420,17 +436,17 @@ inline void VRCRain_ApplyWetnessAndPuddles(
     }
 
     // 3b. Avatar Footstep Puddle Ripples (6 concurrent walking/running expanding pure-PBR wave wakes!)
-    if (puddleMask > 0.03)
+    if (puddleMask > 0.03 && inp.footRippleStrength > 0.005)
     {
         float2 footSlopeXZ;
         float footCrest;
         VRCRain_EvalFootstepRipples(inp.worldPos, footSlopeXZ, footCrest);
         if (dot(footSlopeXZ, footSlopeXZ) > 1e-6)
         {
-            worldWaterDelta.xz += footSlopeXZ * (puddleMask * 0.48);
+            worldWaterDelta.xz += footSlopeXZ * (puddleMask * 0.48 * inp.footRippleStrength);
             float footGrazing = 0.18 + 0.82 * pow(1.0 - saturate(dot(N, V)), 2.5);
             float3 skyTintF = VRCRain_GetSkyTint(float3(0.80, 0.88, 0.98));
-            rippleSparkleEmission += (half3)(skyTintF * (footCrest * puddleMask * footGrazing * 0.045));
+            rippleSparkleEmission += (half3)(skyTintF * (footCrest * puddleMask * footGrazing * 0.045 * inp.footRippleStrength));
         }
     }
 
@@ -459,27 +475,31 @@ inline void VRCRain_ApplyWetnessAndPuddles(
         }
     }
 
-    // 4. V11 Pure-PBR Architectural Wall & Sloped Roof-Ridge Dynamic Flowing Water (ZERO flat emission!)
-    // 4. V1.2.2 RainWindow Houdini 5-Layer Flow 2DArray for Curved Terrains, Slopes & Vertical Walls!
-    // Constant-Vector 4-Cardinal Downhill Projection eliminates ALL dot(worldPos, dN/ds) reverse-flow bugs!
+    // 4. V1.3.5 RainWindow Houdini 5-Layer Flow + Optical Flow 2DArray for Terrains, Slopes & Vertical Walls!
+    // Constant-Vector 4-Cardinal Downhill Projection eliminates ALL reverse-flow bugs while exposing full density/tier/aspect/gloss control!
     float dripWetBoost = 0.0;
-    if (inp.enableWallDrips > 0.5 && wetness > 0.02)
+    if (inp.enableWallDrips > 0.5 && inp.dripDensity > 0.005 && wetness > 0.02)
     {
-        // Active cleanly from ~12 deg gentle terrain hillsides all the way to 90 deg vertical walls (off on flat floors & ceilings!)
-        float runoffMask = smoothstep(0.02, 0.13, 1.0 - N.y) * smoothstep(-0.35, -0.05, N.y);
+        float slopeLo = max(0.005, inp.dripSlopeStart * 0.35);
+        float slopeHi = max(slopeLo + 0.04, inp.dripSlopeStart + 0.06);
+        float runoffMask = smoothstep(slopeLo, slopeHi, 1.0 - N.y) * smoothstep(-0.35, -0.05, N.y);
         float flowSpeed = clamp(inp.dripSpeed * 3.8, 0.25, 2.5);
-        float flowScale = max(0.30, inp.dripScale * 0.82);
+        float flowScale = max(0.25, inp.dripScale * 0.82);
+        float aspectSqrt = sqrt(clamp(inp.dripAspect, 0.25, 4.0));
+        float2 scaleUV = float2(flowScale * aspectSqrt, flowScale / aspectSqrt);
+        float trailDarkFactor = 1.0 - saturate(inp.dripTrailDarken);
 
         if (runoffMask > 0.01)
         {
             if (isLocalMode)
             {
-                float2 lUV = inp.localUV * (flowScale * 2.2);
+                float2 lScale = scaleUV * 2.2;
+                float2 lUV = inp.localUV * lScale;
                 float2 nLoc;
                 float dLoc, wLoc;
-                VRCRain_EvalHoudiniFlowArray(lUV, dLocalX * (flowScale * 2.2), dLocalY * (flowScale * 2.2), rainRate, flowSpeed, nLoc, dLoc, wLoc);
+                VRCRain_EvalHoudiniFlowArray(lUV, dLocalX * lScale, dLocalY * lScale, rainRate, inp.dripDensity, inp.flowLayerBias, flowSpeed, nLoc, dLoc, wLoc);
 
-                albedo *= lerp(1.0, 0.62, wLoc * runoffMask * wetness * porousFactor);
+                albedo *= lerp(1.0, trailDarkFactor, wLoc * runoffMask * wetness * porousFactor);
                 localTangentWaterDelta += (half2)(nLoc * (runoffMask * wetness * inp.dripStrength * 0.95));
                 dripWetBoost = max(dripWetBoost, saturate(dLoc * 0.98 + wLoc * 0.88) * runoffMask * wetness);
             }
@@ -495,15 +515,15 @@ inline void VRCRain_ApplyWetnessAndPuddles(
                     float3 deltaX = float3(0.0, 0.0, 0.0), deltaZ = float3(0.0, 0.0, 0.0);
                     float dX = 0.0, trX = 0.0, dZ = 0.0, trZ = 0.0;
 
-                    // East/West Cardinal Downhill Branch: dv_up/ds_down = -0.65*cos(theta) - 0.76*sin(theta) in [-1.0, -0.65] -> ALWAYS DOWNHILL!
+                    // East/West Cardinal Downhill Branch: dv_up/ds_down in [-1.0, -0.65] -> ALWAYS DOWNHILL!
                     if (wX > 0.02)
                     {
                         float sX = (N.x >= 0.0) ? 1.0 : -1.0;
-                        float2 uvX  = float2(sX * inp.worldPos.z, -sX * inp.worldPos.x * 0.65 + inp.worldPos.y * 0.76) * flowScale;
-                        float2 dUx  = float2(sX * dWPx.z,         -sX * dWPx.x * 0.65         + dWPx.y * 0.76) * flowScale;
-                        float2 dUy  = float2(sX * dWPy.z,         -sX * dWPy.x * 0.65         + dWPy.y * 0.76) * flowScale;
+                        float2 uvX  = float2(sX * inp.worldPos.z, -sX * inp.worldPos.x * 0.65 + inp.worldPos.y * 0.76) * scaleUV;
+                        float2 dUx  = float2(sX * dWPx.z,         -sX * dWPx.x * 0.65         + dWPx.y * 0.76) * scaleUV;
+                        float2 dUy  = float2(sX * dWPy.z,         -sX * dWPy.x * 0.65         + dWPy.y * 0.76) * scaleUV;
                         float2 nX;
-                        VRCRain_EvalHoudiniFlowArray(uvX, dUx, dUy, rainRate, flowSpeed, nX, dX, trX);
+                        VRCRain_EvalHoudiniFlowArray(uvX, dUx, dUy, rainRate, inp.dripDensity, inp.flowLayerBias, flowSpeed, nX, dX, trX);
                         float3 U_X = float3(0.0, 0.0, sX);
                         float3 V_X = normalize(float3(-sX * N.y, max(1e-4, abs(N.x)), 0.0));
                         deltaX = U_X * nX.x + V_X * nX.y;
@@ -513,11 +533,11 @@ inline void VRCRain_ApplyWetnessAndPuddles(
                     if (wZ > 0.02)
                     {
                         float sZ = (N.z >= 0.0) ? 1.0 : -1.0;
-                        float2 uvZ  = float2(-sZ * inp.worldPos.x, -sZ * inp.worldPos.z * 0.65 + inp.worldPos.y * 0.76) * flowScale + float2(0.37, 0.19);
-                        float2 dUxZ = float2(-sZ * dWPx.x,         -sZ * dWPx.z * 0.65         + dWPx.y * 0.76) * flowScale;
-                        float2 dUyZ = float2(-sZ * dWPy.x,         -sZ * dWPy.z * 0.65         + dWPy.y * 0.76) * flowScale;
+                        float2 uvZ  = float2(-sZ * inp.worldPos.x, -sZ * inp.worldPos.z * 0.65 + inp.worldPos.y * 0.76) * scaleUV + float2(0.37, 0.19);
+                        float2 dUxZ = float2(-sZ * dWPx.x,         -sZ * dWPx.z * 0.65         + dWPx.y * 0.76) * scaleUV;
+                        float2 dUyZ = float2(-sZ * dWPy.x,         -sZ * dWPy.z * 0.65         + dWPy.y * 0.76) * scaleUV;
                         float2 nZ;
-                        VRCRain_EvalHoudiniFlowArray(uvZ, dUxZ, dUyZ, rainRate, flowSpeed, nZ, dZ, trZ);
+                        VRCRain_EvalHoudiniFlowArray(uvZ, dUxZ, dUyZ, rainRate, inp.dripDensity, inp.flowLayerBias, flowSpeed, nZ, dZ, trZ);
                         float3 U_Z = float3(-sZ, 0.0, 0.0);
                         float3 V_Z = normalize(float3(0.0, max(1e-4, abs(N.z)), -sZ * N.y));
                         deltaZ = U_Z * nZ.x + V_Z * nZ.y;
@@ -527,7 +547,7 @@ inline void VRCRain_ApplyWetnessAndPuddles(
                     float totalTrails = trX * wX + trZ * wZ;
 
                     // Pure Houdini 5-layer Flow wipe/droplet masks (avoids extra sampler register on 4-splat Terrains!)
-                    albedo *= lerp(1.0, 0.58, saturate(totalTrails * 0.92) * runoffMask * wetness * porousFactor);
+                    albedo *= lerp(1.0, trailDarkFactor, saturate(totalTrails * 0.92) * runoffMask * wetness * porousFactor);
                     worldWaterDelta += (deltaX * wX + deltaZ * wZ) * (runoffMask * wetness * inp.dripStrength * 1.15);
                     dripWetBoost = max(dripWetBoost, saturate(totalDrops * 0.98 + totalTrails * 0.88) * runoffMask * wetness);
                 }
@@ -538,10 +558,10 @@ inline void VRCRain_ApplyWetnessAndPuddles(
     tangentNormal = normalize(half3(tangentNormal.xy + localTangentWaterDelta, tangentNormal.z));
     tangentNormal = VRCRain_PerturbWorldToTangent(tangentNormal, worldWaterDelta, T, B);
 
-    // 5. Realistic smoothness progression (dry matte concrete -> damp satin -> 0.96 glossy flowing rivulets -> 0.98 mirror puddle!)
-    half dampSmooth = lerp(smoothness, max(smoothness, 0.52h), dampMask * 0.72h);
-    half wallSmooth = lerp(dampSmooth, 0.96h, (half)dripWetBoost);
-    smoothness = lerp(wallSmooth, 0.98h, puddleMask);
+    // 5. Realistic artist-tunable smoothness progression (dry matte -> damp wet -> glossy flowing rivulets -> mirror puddle!)
+    half dampSmooth = lerp(smoothness, max(smoothness, (half)inp.wetSmoothness), dampMask * 0.78h);
+    half wallSmooth = lerp(dampSmooth, max(dampSmooth, (half)inp.dripTrailGloss), (half)dripWetBoost);
+    smoothness = lerp(wallSmooth, max(wallSmooth, (half)inp.puddleSmoothness), puddleMask);
 }
 
 #endif // VRCRAIN_SURFACE_WETNESS_INCLUDED

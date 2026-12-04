@@ -2,11 +2,9 @@ Shader "VRCRain/Props/ClearUmbrellaCanopy"
 {
     Properties
     {
-        [Header(Render States)]
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull Mode", Float) = 0
         [Enum(Off, 0, On, 1)] _ZWrite ("Depth Write (ZWrite)", Float) = 0
 
-        [Header(Architectural and Shadertoy Glass Material)]
         _MainTex ("Glass Tint / Dirt Texture (RGB) Alpha (A)", 2D) = "white" {}
         _GlassTint ("Glass Body Tint", Color) = (0.92, 0.96, 0.99, 1.0)
         _GlassAlpha ("Body Tint Opacity", Range(0.0, 1.0)) = 0.06
@@ -22,7 +20,6 @@ Shader "VRCRain/Props/ClearUmbrellaCanopy"
         _IridescenceScale ("Iridescence Color Phase", Range(0.0, 2.0)) = 0.65
         _CornerGrime ("Frame Corner & Sill Subtle Wear", Range(0.0, 1.0)) = 0.16
 
-        [Header(Frosted Bokeh Blur and Surface Fog)]
         [KeywordEnum(Off, Fast_4Tap, Balanced_8Tap, High_16Tap)] _BLUR_QUALITY ("Blur Quality Tier", Float) = 2
         [Toggle(_DEPTH_GUARD_ON)] _DepthGuard ("Depth Anti-Bleed & Contact Clarity", Float) = 0
         _FrostBlur ("Permanent Frosted Blur", Range(0.0, 0.08)) = 0.0
@@ -40,7 +37,6 @@ Shader "VRCRain/Props/ClearUmbrellaCanopy"
         _FrostMask ("Frost / Fog Mask (R)", 2D) = "white" {}
         _MaxGrabHDR ("Cloud HDR / NaN Guard Clamp", Range(1.0, 32.0)) = 10.0
 
-        [Header(Master 0 to 10 Weather Level and Coords)]
         [Toggle] _LinkVRCRainWeather ("Link Global VRCRain Weather", Float) = 1.0
         _VRCRainRoofMaskWeight ("Overhead Roof Sheltering Weight", Range(0.0, 1.0)) = 0.0
         _RainLevel ("Master Rain and Flow Level (0-10)", Range(0.0, 10.0)) = 5.5
@@ -54,7 +50,6 @@ Shader "VRCRain/Props/ClearUmbrellaCanopy"
         _RainFadeStart ("Rain Distance Fade Start (m)", Float) = 8.0
         _RainFadeEnd ("Rain Distance Fade End (m)", Float) = 18.0
 
-        [Header(V3 Five Layer Seamless Flow Array)]
         [NoScaleOffset] _FlowRainArray ("5-Layer Flow Texture2DArray (RGBA Packed)", 2DArray) = "" {}
         [NoScaleOffset] _FlowMotionArray ("5-Layer Optical Flow Motion Array (1K)", 2DArray) = "" {}
         _FlowStrength ("Flow Layer Strength", Range(0.0, 2.0)) = 1.0
@@ -67,7 +62,6 @@ Shader "VRCRain/Props/ClearUmbrellaCanopy"
         [Toggle(_FLOW_OPTICALFLOW_ON)] _FlowOpticalFlow ("Optical Flow Slow-Mo Blending", Float) = 1
         _FlowMotionScale ("Optical Flow Warp Strength", Range(0.0, 1.5)) = 1.0
 
-        [Header(V3 Independent Macro Impact Splash Layer)]
         [KeywordEnum(Fast_1Layer, Balanced_2Layer, Ultra_3Layer)] _IMPACT_QUALITY ("Impact Layers Quality Tier", Float) = 1
         [NoScaleOffset] _ImpactSplashTex ("Macro Impact Splash Atlas (RGBA Packed)", 2D) = "black" {}
         _ImpactStrength ("Impact Layer Strength", Range(0.0, 2.0)) = 1.20
@@ -83,7 +77,6 @@ Shader "VRCRain/Props/ClearUmbrellaCanopy"
         _ImpactSlideChance ("Post-Impact Slide Probability", Range(0.0, 1.0)) = 0.52
         _ImpactSlideLength ("Post-Impact Slide Travel Length", Range(0.2, 2.0)) = 1.00
 
-        [Header(Optics Meniscus Crystal Glint and Reflections)]
         _Refraction ("Droplet & Pattern Refraction", Range(-0.25, 0.25)) = 0.082
         _DistanceRefractScale ("Stabilize Refraction Over Distance", Range(0.0, 1.0)) = 0.65
         _DropEdgeDarken ("Outer Meniscus Dark Rim", Range(0.0, 0.85)) = 0.28

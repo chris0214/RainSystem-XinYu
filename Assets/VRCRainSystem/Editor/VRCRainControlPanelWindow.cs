@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using System.Collections.Generic;
 using UdonSharpEditor;
 using UnityEditor;
 using UnityEngine;
@@ -48,6 +49,7 @@ namespace VRCRain.Editor
 
         private readonly VRCRainEaveToolDrawer _eaveDrawer = new VRCRainEaveToolDrawer();
         private readonly VRCRainValidatorDrawer _validatorDrawer = new VRCRainValidatorDrawer();
+        private readonly List<Material> _sceneWetMats = new List<Material>();
 
         private static GUIStyle _headerStyle;
         private static GUIStyle _bodyStyle;
@@ -63,10 +65,6 @@ namespace VRCRain.Editor
         private Material _matJewel;
         private Material _matRoofDrip;
         private Material _matSplashSnap;
-        private Material _matWall;
-        private Material _matRoof;
-        private Material _matCanopy;
-        private Material _matPlaza;
         private Material _matSky;
         private Material _matUmbrellaRim;
 
@@ -102,17 +100,21 @@ namespace VRCRain.Editor
         private void OnEnable()
         {
             CacheMaterials();
+            RefreshSceneWetMaterials();
             SceneView.duringSceneGui += OnSceneGUI;
+            EditorApplication.hierarchyChanged += RefreshSceneWetMaterials;
         }
 
         private void OnDisable()
         {
             SceneView.duringSceneGui -= OnSceneGUI;
+            EditorApplication.hierarchyChanged -= RefreshSceneWetMaterials;
             _eaveDrawer.CancelPickMode();
         }
 
         private void OnFocus()
         {
+            RefreshSceneWetMaterials();
             if (_activeTab == StudioTab.Validator)
             {
                 _validatorDrawer.RunScan();
@@ -135,16 +137,70 @@ namespace VRCRain.Editor
             _matJewel          = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_JewelDrop.mat");
             _matRoofDrip       = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_RoofDrip.mat");
             _matSplashSnap     = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_SplashGroundSnap.mat");
-            _matWall           = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_WallConcrete.mat")
-                                 ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/VRCRainSystem/Presets/PolyHavenCC0/M_VRCRain_Preset_WetRedBrick.mat");
-            _matRoof           = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_PavilionRoof.mat")
-                                 ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/VRCRainSystem/Presets/PolyHavenCC0/M_VRCRain_Preset_WetMetalPlate.mat");
-            _matCanopy         = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_MovingCanopy.mat")
-                                 ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/VRCRainSystem/Presets/PolyHavenCC0/M_VRCRain_Preset_WetWoodDeck.mat");
-            _matPlaza          = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_PlazaStone.mat")
-                                 ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/VRCRainSystem/Presets/PolyHavenCC0/M_VRCRain_Preset_WetAsphalt.mat");
             _matSky            = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_OvercastSkybox.mat");
             _matUmbrellaRim    = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_UmbrellaRimCurtain.mat");
+        }
+
+        private void RefreshSceneWetMaterials()
+        {
+            _sceneWetMats.Clear();
+            HashSet<Material> seen = new HashSet<Material>();
+
+            foreach (Renderer r in Object.FindObjectsOfType<Renderer>())
+            {
+                if (r == null) continue;
+                Material[] mats = r.sharedMaterials;
+                if (mats == null) continue;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material m = mats[i];
+                    if (m == null || m.shader == null || seen.Contains(m)) continue;
+                    string sn = m.shader.name;
+                    if (sn == "VRCRain/Surface/LitWetSurface" || sn == "VRCRain/Terrain/LitWetTerrain")
+                    {
+                        seen.Add(m);
+                        _sceneWetMats.Add(m);
+                    }
+                }
+            }
+
+            foreach (Terrain t in Object.FindObjectsOfType<Terrain>())
+            {
+                if (t == null || t.materialTemplate == null || t.materialTemplate.shader == null) continue;
+                Material m = t.materialTemplate;
+                if (!seen.Contains(m) && m.shader.name == "VRCRain/Terrain/LitWetTerrain")
+                {
+                    seen.Add(m);
+                    _sceneWetMats.Add(m);
+                }
+            }
+
+            if (_sceneWetMats.Count == 0)
+            {
+                Material fallback = AssetDatabase.LoadAssetAtPath<Material>("Assets/VRCRainSystem/Presets/PolyHavenCC0/M_VRCRain_Preset_WetAsphalt.mat");
+                if (fallback != null) _sceneWetMats.Add(fallback);
+            }
+        }
+
+        private Material GetActiveSurfaceTarget()
+        {
+            if (Selection.activeObject is Material selMat && selMat.shader != null)
+            {
+                string sn = selMat.shader.name;
+                if (sn == "VRCRain/Surface/LitWetSurface" || sn == "VRCRain/Terrain/LitWetTerrain")
+                    return selMat;
+            }
+            if (Selection.activeGameObject != null)
+            {
+                Renderer r = Selection.activeGameObject.GetComponent<Renderer>();
+                if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null)
+                {
+                    string sn = r.sharedMaterial.shader.name;
+                    if (sn == "VRCRain/Surface/LitWetSurface" || sn == "VRCRain/Terrain/LitWetTerrain")
+                        return r.sharedMaterial;
+                }
+            }
+            return _sceneWetMats.Count > 0 ? _sceneWetMats[0] : null;
         }
 
         private static string DetectSkySystemLabel(VRCRainWeatherController ctrl)
@@ -211,7 +267,7 @@ namespace VRCRain.Editor
         {
             EditorGUILayout.BeginHorizontal(HeaderStyle);
             GUILayout.Label("VRCRain", EditorStyles.boldLabel);
-            GUILayout.Label("v1.3.4", VRCRainEditorUI.MiniMutedStyle);
+            GUILayout.Label("v1.3.5", VRCRainEditorUI.MiniMutedStyle);
             GUILayout.FlexibleSpace();
 
             if (ctrl != null)
@@ -247,7 +303,6 @@ namespace VRCRain.Editor
             // Compact Quick Strip
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
-            // Row 1: Weather Presets
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.PrefixLabel(new GUIContent("天气预设", "一键切换已校准的晴朗/细雨/大雨/暴雨参数，编辑态与运行态均即时生效。"));
             int curPreset = ctrl != null ? VRCRainEditorUI.InferWeatherPresetIndex(ctrl.targetRainIntensity) : -1;
@@ -258,7 +313,6 @@ namespace VRCRain.Editor
             }
             EditorGUILayout.EndHorizontal();
 
-            // Row 2: Quality Tier
             if (ctrl != null)
             {
                 EditorGUILayout.Space(2f);
@@ -272,7 +326,6 @@ namespace VRCRain.Editor
                 EditorGUILayout.EndHorizontal();
             }
 
-            // Row 3: SceneView Preview Toggles
             EditorGUILayout.Space(2f);
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.PrefixLabel(new GUIContent("视口预览", "仅作用于 Unity 编辑态 Scene 视口，不修改场景资源。"));
@@ -333,8 +386,27 @@ namespace VRCRain.Editor
                     float streakMax = ctrl.maxStreakEmission;
                     float fineMax = ctrl.maxFineFieldEmission;
                     float jewelMax = ctrl.maxJewelDropEmission;
+                    float transSpd = ctrl.rainTransitionSpeed;
+                    float wetSpd = ctrl.surfaceWetSpeed;
+                    float pudSpd = ctrl.puddleFillSpeed;
+                    float drySpd = ctrl.surfaceDrySpeed;
+                    float evapSpd = ctrl.puddleEvaporateSpeed;
+                    bool startWet = ctrl.startFullyWet;
 
                     EditorGUILayout.Space(2f);
+                    bool showRates = VRCRainEditorUI.DrawSubFoldout("WeatherRates", "干湿过渡速率", false);
+                    if (showRates)
+                    {
+                        EditorGUI.indentLevel++;
+                        startWet = EditorGUILayout.Toggle(new GUIContent("开局即湿润", "进入世界时直接按目标雨量初始化地面湿润与积水。"), ctrl.startFullyWet);
+                        transSpd = EditorGUILayout.Slider(new GUIContent("雨量过渡", "切换天气预设时雨量平滑过渡速度。"), ctrl.rainTransitionSpeed, 0.05f, 3.0f);
+                        wetSpd   = EditorGUILayout.Slider(new GUIContent("表面浸湿", "下雨后地面/墙面从干到湿的速度。"), ctrl.surfaceWetSpeed, 0.02f, 1.5f);
+                        pudSpd   = EditorGUILayout.Slider(new GUIContent("积水上涨", "下雨后水洼逐渐蓄满的速度。"), ctrl.puddleFillSpeed, 0.02f, 1.0f);
+                        drySpd   = EditorGUILayout.Slider(new GUIContent("晴天晒干", "停雨后表面逐步恢复干燥的速度。"), ctrl.surfaceDrySpeed, 0.01f, 0.8f);
+                        evapSpd  = EditorGUILayout.Slider(new GUIContent("积水蒸发", "停雨后地面积水逐渐退去的速度。"), ctrl.puddleEvaporateSpeed, 0.01f, 0.8f);
+                        EditorGUI.indentLevel--;
+                    }
+
                     bool showAdvanced = VRCRainEditorUI.DrawSubFoldout("WeatherAdv", "雨幕与粒子发射上限", false);
                     if (showAdvanced)
                     {
@@ -358,6 +430,12 @@ namespace VRCRain.Editor
                         ctrl.maxStreakEmission = streakMax;
                         ctrl.maxFineFieldEmission = fineMax;
                         ctrl.maxJewelDropEmission = jewelMax;
+                        ctrl.rainTransitionSpeed = transSpd;
+                        ctrl.surfaceWetSpeed = wetSpd;
+                        ctrl.puddleFillSpeed = pudSpd;
+                        ctrl.surfaceDrySpeed = drySpd;
+                        ctrl.puddleEvaporateSpeed = evapSpd;
+                        ctrl.startFullyWet = startWet;
                         if (EditorApplication.isPlaying)
                         {
                             ctrl.SetWeatherState(rain, ctrl.targetWindVelocity, skyTint, backlight);
@@ -379,8 +457,11 @@ namespace VRCRain.Editor
                         if (_matParallaxShells != null)
                         {
                             VRCRainEditorUI.DrawMatSlider(_matParallaxShells, "_ShellDensity", "视差雨幕密度", 0.0f, 4.0f, "GPU 五层暴雨视差雨幕密度（零 CPU 粒子开销）。");
-                            VRCRainEditorUI.DrawMatSlider(_matParallaxShells, "_FallSpeed", "雨幕下落速度", 0.8f, 8.0f, "视差雨幕贴图滚动速度。");
+                            VRCRainEditorUI.DrawMatAlphaSlider(_matParallaxShells, "_TintColor", "视差雨幕透明", "远景视差雨幕整体可见度。");
+                            VRCRainEditorUI.DrawMatSlider(_matParallaxShells, "_FallSpeed", "雨幕下落速度", 0.8f, 12.0f, "视差雨幕贴图滚动速度。");
+                            VRCRainEditorUI.DrawMatSlider(_matParallaxShells, "_WindShearScale", "雨幕风切斜度", 0.0f, 1.5f, "远景雨幕随斜风倾斜的幅度。");
                             VRCRainEditorUI.DrawMatSlider(_matParallaxShells, "_GustBreakup", "阵风起伏", 0.0f, 1.0f, "3D 风阵造成的雨幕疏密波动。");
+                            VRCRainEditorUI.DrawMatSlider(_matParallaxShells, "_LightResponse", "雨幕灯光响应", 0.0f, 3.0f, "视差雨幕被路灯和闪电照亮的强度。");
                         }
                         if (_matSky != null)
                         {
@@ -442,14 +523,25 @@ namespace VRCRain.Editor
                 if (_matVolFog != null)
                 {
                     VRCRainEditorUI.DrawSubHeader("体积雨雾");
-                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_FogDensity", "雾浓度", 0.0f, 0.16f, "体积雨雾主消光密度。");
-                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_StartDistance", "起雾距离 (m)", 0.5f, 15.0f, "相机前方保持清晰的起始距离。");
-                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_MaxOpacity", "最大遮蔽", 0.1f, 0.98f, "远景雾气最高不透明度上限。");
+                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_FogDensity", "雾浓度", 0.0f, 0.20f, "体积雨雾主消光密度。");
+                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_StartDistance", "起雾距离 (m)", 0.0f, 25.0f, "相机前方保持清晰的起始距离。");
+                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_MaxOpacity", "最大遮蔽", 0.0f, 1.0f, "远景雾气最高不透明度上限。");
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_NoiseContrast", "层次对比", 0.2f, 2.5f, "3D 翻涌雨雾的明暗体积感。");
-                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_PointLightHaloStrength", "路灯光晕", 0.0f, 1.5f, "点光源在雨雾中产生的丁达尔散射光晕。");
+                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_PointLightHaloStrength", "路灯光晕", 0.0f, 4.0f, "点光源在雨雾中产生的丁达尔散射光晕。");
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_IndoorSuppress", "室内抑制", 0.0f, 1.0f, "进入屋顶下方后减弱雨雾的比例。");
                     VRCRainEditorUI.DrawMatColor(_matVolFog, "_FogColor", "雾主色", "近中景深层雨雾主色调。");
                     VRCRainEditorUI.DrawMatColor(_matVolFog, "_HorizonScatterColor", "地平散射", "天际线方向的散射提亮色。");
+
+                    if (VRCRainEditorUI.DrawSubFoldout("VolFogAdv", "体积雾进阶", false))
+                    {
+                        EditorGUI.indentLevel++;
+                        VRCRainEditorUI.DrawMatSlider(_matVolFog, "_MieStrength", "米氏前向散射", 0.0f, 2.5f, "逆光方向雨雾的前向提亮强度。");
+                        VRCRainEditorUI.DrawMatSlider(_matVolFog, "_BaseHeight", "雾层基准高度", -10.0f, 10.0f, "近地雾气最浓的基准 Y 高度（m）。");
+                        VRCRainEditorUI.DrawMatSlider(_matVolFog, "_HeightFalloff", "高度衰减", 0.005f, 0.35f, "随海拔升高雾气变薄的速度。");
+                        VRCRainEditorUI.DrawMatSlider(_matVolFog, "_MaxDistance", "最大步进距", 30.0f, 250.0f, "体积雾 Raymarch 最远计算距离（m）。");
+                        VRCRainEditorUI.DrawMatSlider(_matVolFog, "_DriftSpeed", "随风飘移速", 0.0f, 2.0f, "3D 雨雾在风中横移的速度。");
+                        EditorGUI.indentLevel--;
+                    }
                 }
 
                 if (_matStreak != null)
@@ -486,14 +578,33 @@ namespace VRCRain.Editor
                     VRCRainEditorUI.DrawMatAlphaSlider(_matRoofDrip, "_TintColor", "透明度", "屋檐水帘整体可见透明度。");
                 }
 
-                if (_matUmbrellaRim != null)
+                if (_matUmbrellaRim != null || ctrl != null)
                 {
                     if (_matRoofDrip != null) VRCRainEditorUI.DrawDivider(4f);
-                    VRCRainEditorUI.DrawSubHeader("透明伞沿水帘");
-                    VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_CurtainDensity", "伞沿密度", 0.0f, 2.0f, "透明雨伞边缘垂落水帘总密度。");
-                    VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_RibTipBoost", "伞骨尖水流", 0.2f, 2.5f, "8 根伞骨尖端汇聚水滴的强化倍率。");
-                    VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_ArcEdgeDensity", "弧边细水帘", 0.0f, 1.5f, "伞骨之间弧形边缘的细密水流密度。");
-                    VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_DropLength", "挂水长度 (m)", 0.06f, 0.85f, "伞沿自然垂落的水柱长度。");
+                    VRCRainEditorUI.DrawSubHeader("透明雨伞与伞沿");
+                    if (_matUmbrellaRim != null)
+                    {
+                        VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_CurtainDensity", "伞沿密度", 0.0f, 2.0f, "透明雨伞边缘垂落水帘总密度。");
+                        VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_RibTipBoost", "伞骨尖水流", 0.2f, 2.5f, "8 根伞骨尖端汇聚水滴的强化倍率。");
+                        VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_ArcEdgeDensity", "弧边细水帘", 0.0f, 1.5f, "伞骨之间弧形边缘的细密水流密度。");
+                        VRCRainEditorUI.DrawMatSlider(_matUmbrellaRim, "_DropLength", "挂水长度 (m)", 0.06f, 0.85f, "伞沿自然垂落的水柱长度。");
+                    }
+                    if (ctrl != null)
+                    {
+                        EditorGUI.BeginChangeCheck();
+                        float umbR = EditorGUILayout.Slider(new GUIContent("伞下避雨半径", "撑伞时屏蔽空中雨丝与溅水的水平保护半径（m）。"), ctrl.umbrellaShelterRadius, 0.3f, 1.5f);
+                        if (EditorGUI.EndChangeCheck())
+                        {
+                            Undo.RecordObject(ctrl, "Edit Umbrella Shelter Radius");
+                            ctrl.umbrellaShelterRadius = umbR;
+                            if (!EditorApplication.isPlaying)
+                            {
+                                UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
+                                EditorUtility.SetDirty(ctrl);
+                                VRCRainSceneViewPreview.ForceRefreshNow();
+                            }
+                        }
+                    }
                 }
 
                 EditorGUILayout.Space(3f);
@@ -507,22 +618,37 @@ namespace VRCRain.Editor
                 EditorGUILayout.EndVertical();
             }
 
-            // 5. Ground Puddles, Footsteps & Wall/Slope Runoff
-            if ((_matPlaza != null || _matWall != null) && VRCRainEditorUI.DrawSectionHeader("GroundWall", "地面与墙面流水", false))
+            // 5. Ground Puddles, Footsteps & Scene-Wide Wall/Slope Runoff
+            Material surfRef = GetActiveSurfaceTarget();
+            if ((surfRef != null || _matSplashSnap != null) && VRCRainEditorUI.DrawSectionHeader("GroundWall", "地面与墙面流水（批量）", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                if (_matPlaza != null)
+
+                EditorGUILayout.BeginHorizontal();
+                string scopeText = _sceneWetMats.Count > 0
+                    ? $"批量同步当前场景 {_sceneWetMats.Count} 个湿润材质（单独微调请直接点材质球）"
+                    : "未检测到场景湿润材质";
+                EditorGUILayout.LabelField(scopeText, VRCRainEditorUI.WordWrapMiniStyle);
+                if (GUILayout.Button("刷新", EditorStyles.miniButton, GUILayout.Width(42f)))
+                {
+                    RefreshSceneWetMaterials();
+                }
+                EditorGUILayout.EndHorizontal();
+
+                if (surfRef != null)
                 {
                     VRCRainEditorUI.DrawSubHeader("积水与水花");
-                    VRCRainEditorUI.DrawMatSlider(_matPlaza, "_PuddleCoverage", "积水覆盖", 0.0f, 1.0f, "地面低洼处的最大积水面积占比。");
-                    VRCRainEditorUI.DrawMatSlider(_matPlaza, "_RippleStrength", "涟漪强度", 0.0f, 0.8f, "雨滴落入积水产生的涟漪法线凹凸强度。");
-                    VRCRainEditorUI.DrawMatSlider(_matPlaza, "_RippleSpeed", "涟漪频率", 0.2f, 2.0f, "积水涟漪向外扩散的速度。");
-                    VRCRainEditorUI.DrawMatSlider(_matPlaza, "_WetDarkening", "湿润变暗", 0.25f, 0.9f, "多孔石材/路面浸湿后的反照率压暗系数。");
-                    if (_matSplashSnap != null)
-                    {
-                        VRCRainEditorUI.DrawMatSlider(_matSplashSnap, "_CrownScale", "水花缩放", 0.4f, 2.0f, "地面 3D 溅射水花的整体尺寸倍率。");
-                        VRCRainEditorUI.DrawMatSlider(_matSplashSnap, "_TopDownTilt", "俯视防扁", 0.0f, 0.5f, "俯视地面时水花面片的微倾角度，避免压扁消失。");
-                    }
+                    DrawSyncedSurfaceSlider(surfRef, "积水覆盖", "_PuddleCoverage", 0.0f, 1.5f, "地面低洼处的最大积水面积占比。");
+                    DrawSyncedSurfaceSlider(surfRef, "涟漪强度", "_RippleStrength", 0.0f, 1.0f, "雨滴落入积水产生的涟漪法线凹凸强度。");
+                    DrawSyncedSurfaceSlider(surfRef, "涟漪频率", "_RippleSpeed", 0.2f, 2.5f, "积水涟漪向外扩散的速度。");
+                    DrawSyncedSurfaceSlider(surfRef, "湿润变暗", "_WetDarkening", 0.2f, 1.0f, "多孔石材/路面浸湿后的反照率压暗系数。");
+                    DrawSyncedSurfaceSlider(surfRef, "潮湿光滑度", "_WetSmoothness", 0.2f, 0.98f, "无积水但被雨打湿表面的光滑度。");
+                    DrawSyncedSurfaceSlider(surfRef, "积水光滑度", "_PuddleSmoothness", 0.5f, 0.99f, "积水区域镜面反射锐度。");
+                }
+                if (_matSplashSnap != null)
+                {
+                    VRCRainEditorUI.DrawMatSlider(_matSplashSnap, "_CrownScale", "水花缩放", 0.4f, 2.0f, "地面 3D 溅射水花的整体尺寸倍率。");
+                    VRCRainEditorUI.DrawMatSlider(_matSplashSnap, "_TopDownTilt", "俯视防扁", 0.0f, 0.5f, "俯视地面时水花面片的微倾角度，避免压扁消失。");
                 }
 
                 if (ctrl != null)
@@ -550,17 +676,21 @@ namespace VRCRain.Editor
                     }
                 }
 
-                if (_matWall != null)
+                if (surfRef != null)
                 {
                     VRCRainEditorUI.DrawDivider(4f);
                     VRCRainEditorUI.DrawSubHeader("立面与斜坡流水");
-                    bool wallFlowOn = DrawSyncedWallToggle("启用动态流水", "_EnableWallDrips", "批量开关默认建筑湿润材质的立面/斜坡水流。");
+                    bool wallFlowOn = DrawSyncedSurfaceToggle(surfRef, "启用动态流水", "_EnableWallDrips", "批量开关场景内所有湿润材质的立面/斜坡水流。");
                     if (wallFlowOn)
                     {
                         EditorGUI.indentLevel++;
-                        DrawSyncedWallSlider("水路密度", "_DripScale", 0.4f, 2.4f, "数值越大，墙面与斜坡上的水流分布越细密。");
-                        DrawSyncedWallSlider("滑落速度", "_DripSpeed", 0.05f, 0.8f, "墙面与斜坡水珠沿重力滑落的速度。");
-                        DrawSyncedWallSlider("立体凹凸", "_DripStrength", 0.1f, 2.0f, "水流与水珠的高光法线凹凸强度。");
+                        DrawSyncedSurfaceSlider(surfRef, "水流密度", "_DripDensity", 0.0f, 2.0f, "控制墙面与斜坡实际水流稀疏程度（0.3 偏稀疏水珠，1.0 常规，>1 暴雨加浓）。");
+                        DrawSyncedSurfaceSlider(surfRef, "流态偏移", "_FlowLayerBias", -4.0f, 4.0f, "在 5 层 Houdini 烘焙流态间整体偏移。");
+                        DrawSyncedSurfaceSlider(surfRef, "水珠尺寸", "_DripScale", 0.2f, 4.0f, "数值越大，水滴与水痕越细小。");
+                        DrawSyncedSurfaceSlider(surfRef, "纵向拉伸", "_DripAspect", 0.3f, 3.0f, ">1 拉长为细竖流，<1 偏短水珠。");
+                        DrawSyncedSurfaceSlider(surfRef, "滑落速度", "_DripSpeed", 0.05f, 1.5f, "墙面与斜坡水珠沿重力滑落的速度。");
+                        DrawSyncedSurfaceSlider(surfRef, "立体凹凸", "_DripStrength", 0.0f, 2.0f, "水流与水珠的高光法线凹凸强度。");
+                        DrawSyncedSurfaceSlider(surfRef, "水痕压暗", "_DripTrailDarken", 0.0f, 1.0f, "水痕在多孔墙面留下的深色湿印强度。");
                         EditorGUI.indentLevel--;
                     }
                 }
@@ -605,38 +735,37 @@ namespace VRCRain.Editor
             }
         }
 
-        private bool DrawSyncedWallToggle(string label, string prop, string tooltip)
+        private bool DrawSyncedSurfaceToggle(Material refMat, string label, string prop, string tooltip)
         {
-            if (_matWall == null || !_matWall.HasProperty(prop)) return false;
-            bool cur = _matWall.GetFloat(prop) > 0.5f;
+            if (refMat == null || !refMat.HasProperty(prop)) return false;
+            bool cur = refMat.GetFloat(prop) > 0.5f;
             EditorGUI.BeginChangeCheck();
             bool next = EditorGUILayout.Toggle(new GUIContent(label, tooltip), cur);
             if (EditorGUI.EndChangeCheck())
             {
-                ApplyWallProp(prop, next ? 1f : 0f);
+                ApplySurfaceProp(prop, next ? 1f : 0f);
             }
             return next;
         }
 
-        private void DrawSyncedWallSlider(string label, string prop, float min, float max, string tooltip)
+        private void DrawSyncedSurfaceSlider(Material refMat, string label, string prop, float min, float max, string tooltip)
         {
-            if (_matWall == null || !_matWall.HasProperty(prop)) return;
+            if (refMat == null || !refMat.HasProperty(prop)) return;
             EditorGUI.BeginChangeCheck();
-            float v = EditorGUILayout.Slider(new GUIContent(label, tooltip), _matWall.GetFloat(prop), min, max);
+            float v = EditorGUILayout.Slider(new GUIContent(label, tooltip), refMat.GetFloat(prop), min, max);
             if (EditorGUI.EndChangeCheck())
             {
-                ApplyWallProp(prop, v);
+                ApplySurfaceProp(prop, v);
             }
         }
 
-        private void ApplyWallProp(string prop, float value)
+        private void ApplySurfaceProp(string prop, float value)
         {
-            Material[] mats = { _matWall, _matRoof, _matCanopy, _matPlaza };
-            foreach (Material m in mats)
+            foreach (Material m in _sceneWetMats)
             {
                 if (m != null && m.HasProperty(prop))
                 {
-                    Undo.RecordObject(m, "Edit Wall/Slope Flow " + prop);
+                    Undo.RecordObject(m, "Edit Surface " + prop);
                     m.SetFloat(prop, value);
                     EditorUtility.SetDirty(m);
                 }

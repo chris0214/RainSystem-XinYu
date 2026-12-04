@@ -6,6 +6,8 @@ namespace VRCRain.Editor
 {
     /// <summary>
     /// Native-Unity-styled ShaderGUI for VRCRain/Surface/LitWetSurface and VRCRain/Terrain/LitWetTerrain.
+    /// Exposes complete artist controls for wetness, puddle smoothness/flattening, ripples, footsteps,
+    /// and 5-layer Houdini downhill wall/slope flow density, tier bias, stretch, darkness, and gloss.
     /// </summary>
     public class VRCRainSurfaceShaderGUI : ShaderGUI
     {
@@ -14,6 +16,8 @@ namespace VRCRain.Editor
         private const string PuddleWindPath = TexDir + "/T_VRCRain_PuddleWind_N.png";
         private const string SlopeFlowPath  = TexDir + "/T_VRCRain_SlopeFlowArray_2K.png";
         private const string SlopeMvPath    = TexDir + "/T_VRCRain_SlopeMotionArray_1K.png";
+
+        private static readonly string[] kFlowTierNames = { "极细微雨", "稀疏小雨", "常规中雨", "密集大雨", "倾盆暴雨" };
 
         public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] props)
         {
@@ -76,12 +80,15 @@ namespace VRCRain.Editor
                 DrawProp(materialEditor, props, "_SlopeFalloff", "斜坡过渡宽", "积水区向斜坡流水区过渡的柔化宽度。");
                 EditorGUILayout.Space(2f);
                 DrawProp(materialEditor, props, "_WetDarkening", "潮湿变暗", "多孔材质吸湿后反照率压暗比例（越小越深）。");
+                DrawProp(materialEditor, props, "_WetSmoothness", "潮湿光滑度", "无积水但已被雨水打湿区域的表面光滑度。");
+                DrawProp(materialEditor, props, "_PuddleSmoothness", "积水光滑度", "积水洼镜面反射清晰度（0.98 接近纯镜面，泥土路可调低至 0.85）。");
+                DrawProp(materialEditor, props, "_PuddleFlatten", "积水平整度", "积水压平底层石材/地砖凹凸法线的比例。");
                 DrawProp(materialEditor, props, "_PuddleTint", "积水色调", "深洼处积水微弱染色。");
                 DrawProp(materialEditor, props, "_PuddleTintStrength", "水色浓度", "积水染色与底色的混合比例。");
                 EditorGUILayout.EndVertical();
             }
 
-            // 3. Ripples & Wind Waves
+            // 3. Ripples, Footsteps & Wind Waves
             if (VRCRainEditorUI.DrawSectionHeader("SurfRipples", "雨滴涟漪与风纹", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
@@ -89,6 +96,7 @@ namespace VRCRain.Editor
                 DrawProp(materialEditor, props, "_RippleSpeed", "扩散频率", "涟漪向外扩散与消散的速度（Hz）。");
                 DrawProp(materialEditor, props, "_RippleStrength", "涟漪强度", "积水表面涟漪法线凹凸幅度。");
                 DrawProp(materialEditor, props, "_RippleCrestHighlight", "波峰高光", "雨滴砸击水面的瞬时亮环高光。");
+                DrawProp(materialEditor, props, "_FootRippleStrength", "踩水波纹强度", "玩家踩过该材质积水时产生扩散涟漪的强度倍率（屋顶可设为 0）。");
 
                 EditorGUILayout.Space(3f);
                 DrawProp(materialEditor, props, "_WindRippleStrength", "微风波纹张力", "设为 0 保持镜面静止积水；略微提高可增加强风吹拂的细波。");
@@ -103,17 +111,40 @@ namespace VRCRain.Editor
             }
 
             // 4. Wall & Slope Optical Flow Runoff
-            if (VRCRainEditorUI.DrawSectionHeader("SurfRunoff", "立面与斜坡流水", false))
+            if (VRCRainEditorUI.DrawSectionHeader("SurfRunoff", "立面与斜坡流水", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+
+                EditorGUILayout.BeginHorizontal();
                 DrawProp(materialEditor, props, "_EnableWallDrips", "启用动态流水", "在墙面、立柱与斜坡表面启用 5 层 Houdini 光流滑落水流。");
+                EditorGUILayout.EndHorizontal();
+
                 bool dripsOn = !mat.HasProperty("_EnableWallDrips") || mat.GetFloat("_EnableWallDrips") > 0.5f;
                 if (dripsOn)
                 {
+                    // Quick density presets row
+                    EditorGUILayout.BeginHorizontal();
+                    EditorGUILayout.PrefixLabel(new GUIContent("流态快选", "快速切换稀疏水珠、常规中雨或暴雨急流效果。"));
+                    if (GUILayout.Button("稀疏水珠", EditorStyles.miniButtonLeft, GUILayout.Height(18f)))
+                        ApplyWallFlowPresetAll(materialEditor, 0.35f, -1.2f, 1.0f);
+                    if (GUILayout.Button("常规", EditorStyles.miniButtonMid, GUILayout.Height(18f)))
+                        ApplyWallFlowPresetAll(materialEditor, 1.0f, 0.0f, 1.0f);
+                    if (GUILayout.Button("暴雨急流", EditorStyles.miniButtonRight, GUILayout.Height(18f)))
+                        ApplyWallFlowPresetAll(materialEditor, 1.55f, 1.0f, 1.25f);
+                    EditorGUILayout.EndHorizontal();
+
+                    DrawFlowTierReadout(mat, isTerrain);
+
                     EditorGUI.indentLevel++;
-                    DrawProp(materialEditor, props, "_DripScale", "水路密度", "数值越大，斜坡与墙面水流分布越细密。");
-                    DrawProp(materialEditor, props, "_DripSpeed", "滑落速度", "水滴顺重力向下滑落的播放倍率。");
-                    DrawProp(materialEditor, props, "_DripStrength", "立体凹凸", "水流轨迹的法线高光与湿润厚度。");
+                    DrawProp(materialEditor, props, "_DripDensity", "水流密度", "控制墙面与斜坡水路多少和稀疏度（0=关闭，0.3=稀疏独立水珠，1.0=跟随雨量，>1=暴雨加浓）。");
+                    DrawProp(materialEditor, props, "_FlowLayerBias", "流态档位偏移", "在 5 层 Houdini 烘焙流态间手动偏移（-4 偏极稀疏微雨，+4 偏密集暴雨）。");
+                    DrawProp(materialEditor, props, "_DripScale", "水珠尺寸", "调整水滴与水痕的空间平铺缩放，数值越大水滴越细小。");
+                    DrawProp(materialEditor, props, "_DripAspect", "纵向拉伸", ">1 将水痕拉成细长竖流，<1 偏圆润短水珠。");
+                    DrawProp(materialEditor, props, "_DripSpeed", "滑落速度", "水滴顺重力向下滑落的播放速度倍率。");
+                    DrawProp(materialEditor, props, "_DripStrength", "立体凹凸", "水珠与水流轨迹的法线凹凸强度。");
+                    DrawProp(materialEditor, props, "_DripTrailDarken", "水痕压暗", "水流经过处压暗多孔墙面的比例（光滑金属或漆面可调低至 0）。");
+                    DrawProp(materialEditor, props, "_DripTrailGloss", "水痕光滑度", "湿润水流轨迹的镜面高光光滑度。");
+                    DrawProp(materialEditor, props, "_DripSlopeStart", "斜坡起始角", "表面倾斜阈值（0.08≈15°缓坡起效，0.35≈仅陡坡与立墙起效）。");
                     DrawProp(materialEditor, props, "_FlowMotionScale", "光流补帧强度", "默认 1.0 精确匹配烘焙运动矢量，消除慢速流动重影。");
                     EditorGUI.indentLevel--;
                 }
@@ -164,6 +195,58 @@ namespace VRCRain.Editor
                     }
                 }
             }
+        }
+
+        private static void DrawFlowTierReadout(Material mat, bool isTerrain)
+        {
+            float rain = 0.8f;
+            VRCRainWeatherController ctrl = Object.FindObjectOfType<VRCRainWeatherController>();
+            if (ctrl != null)
+            {
+                rain = Mathf.Clamp01(ctrl.targetRainIntensity);
+            }
+            else
+            {
+                string fbProp = isTerrain ? "_LocalRainFallback" : "_FallbackRain";
+                if (mat.HasProperty(fbProp)) rain = Mathf.Clamp01(mat.GetFloat(fbProp));
+            }
+
+            float dens = mat.HasProperty("_DripDensity") ? Mathf.Max(0f, mat.GetFloat("_DripDensity")) : 1f;
+            float bias = mat.HasProperty("_FlowLayerBias") ? mat.GetFloat("_FlowLayerBias") : 0f;
+            float eff = Mathf.Clamp01(rain * dens);
+
+            string status;
+            if (eff <= 0.005f)
+            {
+                status = "当前流态：休眠（水流密度或降雨为 0）";
+            }
+            else
+            {
+                float layerPos = Mathf.Clamp(eff * 4.0f + bias, 0f, 4f);
+                int a = Mathf.FloorToInt(layerPos);
+                int b = Mathf.Min(a + 1, 4);
+                float w = layerPos - a;
+                status = (w < 0.02f || a == b)
+                    ? $"当前流态：{kFlowTierNames[a]}（第 {a + 1}/5 层）"
+                    : $"当前流态：{kFlowTierNames[a]} {Mathf.RoundToInt((1f - w) * 100f)}% + {kFlowTierNames[b]} {Mathf.RoundToInt(w * 100f)}%";
+            }
+            EditorGUILayout.LabelField(status, VRCRainEditorUI.MiniMutedStyle);
+        }
+
+        private static void ApplyWallFlowPresetAll(MaterialEditor editor, float density, float bias, float aspect)
+        {
+            Undo.RecordObjects(editor.targets, "Apply Wall Flow Density Preset");
+            foreach (Object obj in editor.targets)
+            {
+                if (obj is Material m)
+                {
+                    if (m.HasProperty("_DripDensity")) m.SetFloat("_DripDensity", density);
+                    if (m.HasProperty("_FlowLayerBias")) m.SetFloat("_FlowLayerBias", bias);
+                    if (m.HasProperty("_DripAspect")) m.SetFloat("_DripAspect", aspect);
+                    EditorUtility.SetDirty(m);
+                }
+            }
+            SceneView.RepaintAll();
         }
 
         private static void DrawTopToolbar(MaterialEditor editor, Material mat, bool isTerrain)

@@ -1,4 +1,4 @@
-# VRCRainSystem 使用教程与世界接入指南 (v1.3.4)
+# VRCRainSystem 使用教程与世界接入指南 (v1.3.5)
 
 本教程带你从零开始，在 5 分钟内把 `VRCRainSystem` 完整接入到任意 **VRChat PCVR 世界（Unity 2022.3 Built-in RP + VRChat Worlds SDK3 + UdonSharp）** 中，并涵盖材质、地形、树叶、屋檐水帘、互动透明伞、天空联动与常见排坑。
 
@@ -26,7 +26,7 @@
 - **Unity**：`2022.3.22f1`（Built-in Render Pipeline）
 - **VRChat Creator Companion (VCC)**：已安装 `VRChat SDK - Worlds 3.x`（内置 UdonSharp）
 - **导入方式**：
-  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.3.4-PCVR-Core.unitypackage` 全选导入；
+  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.3.5-PCVR-Core.unitypackage` 全选导入；
   - **源码仓库**：将仓库中的 `Assets/VRCRainSystem`（连同 `.meta`）复制到工程 `Assets/` 目录。
 - **自动贴图配置**：`VRCRainUmbrellaTexturePostprocessor.cs` 会在导入时自动把 5 层 Flow 2DArray（`T_VRCRain_SlopeFlowArray_2K.png`、`T_VRCRain_UmbrellaFlowArray_2K.png`）、1K 光流运动矢量 2DArray（`T_VRCRain_SlopeMotionArray_1K.png`、`T_VRCRain_UmbrellaMotionArray_1K.png`）与法线贴图配置成正确格式，无需手工改 Import Settings。
 
