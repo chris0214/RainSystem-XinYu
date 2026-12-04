@@ -11,7 +11,7 @@
 ## 快速安装 (Quick Start)
 
 ### 方式 A：导入 Release `.unitypackage`（推荐）
-1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-XinYu/releases) 下载 `VRCRainSystem-v1.3.5-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**，完整保留所有核心预制体、材质预设与编辑器控制面板）。
+1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-XinYu/releases) 下载 `VRCRainSystem-v1.3.6-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**，完整保留所有核心预制体、材质预设与编辑器控制面板）。
 2. 在你的 VRChat Unity 工程中双击导入（或菜单 `Assets -> Import Package -> Custom Package...`）。
 3. 将 `Assets/VRCRainSystem/Prefabs/VRCRainWeatherRig.prefab` 拖入场景根节点。
 4. 打开菜单 **`Tools -> VRCRain -> 控制面板`**（切到「体检与导出」标签页一键补齐深度图光源与分层检查，再切回「天气与画面」实时调参）。

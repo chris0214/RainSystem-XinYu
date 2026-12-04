@@ -1,4 +1,4 @@
-# VRCRainSystem 使用教程与世界接入指南 (v1.3.5)
+# VRCRainSystem 使用教程与世界接入指南 (v1.3.6)
 
 本教程带你从零开始，在 5 分钟内把 `VRCRainSystem` 完整接入到任意 **VRChat PCVR 世界（Unity 2022.3 Built-in RP + VRChat Worlds SDK3 + UdonSharp）** 中，并涵盖材质、地形、树叶、屋檐水帘、互动透明伞、天空联动与常见排坑。
 
@@ -26,7 +26,7 @@
 - **Unity**：`2022.3.22f1`（Built-in Render Pipeline）
 - **VRChat Creator Companion (VCC)**：已安装 `VRChat SDK - Worlds 3.x`（内置 UdonSharp）
 - **导入方式**：
-  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.3.5-PCVR-Core.unitypackage` 全选导入；
+  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.3.6-PCVR-Core.unitypackage` 全选导入；
   - **源码仓库**：将仓库中的 `Assets/VRCRainSystem`（连同 `.meta`）复制到工程 `Assets/` 目录。
 - **自动贴图配置**：`VRCRainUmbrellaTexturePostprocessor.cs` 会在导入时自动把 5 层 Flow 2DArray（`T_VRCRain_SlopeFlowArray_2K.png`、`T_VRCRain_UmbrellaFlowArray_2K.png`）、1K 光流运动矢量 2DArray（`T_VRCRain_SlopeMotionArray_1K.png`、`T_VRCRain_UmbrellaMotionArray_1K.png`）与法线贴图配置成正确格式，无需手工改 Import Settings。
 
@@ -117,17 +117,16 @@
 
 ---
 
-## 7. 一键拉线生成屋檐水帘（支持平檐与斜屋檐）
+## 7. 一键拉线生成屋檐水帘（支持直线、中式飞檐弧线、圆形/八角亭）
 
-你可以直接拖入标准预制体 `Assets/VRCRainSystem/Prefabs/VRCRain_EaveDripStrip.prefab`，或者用内置可视化拉线工具精准贴合任意建筑屋檐：
+你可以直接拖入标准预制体 `Assets/VRCRainSystem/Prefabs/VRCRain_EaveDripStrip.prefab`，或者用内置可视化拉线工具精准贴合任意平檐、斜檐与带弧度的中式古建屋檐：
 
 1. 打开菜单 **`Tools -> VRCRain -> 屋檐拉线工具`**（或在控制面板切到「屋檐拉线」标签页）。
-2. 点击「**在场景中点选 A → B**」：
-   - 在 Scene 视图中鼠标左键依次点击屋檐**起点 A** 和**终点 B**（按 `Esc` 可随时取消）；
-   - 若要给**斜坡屋顶/人字屋檐**拉水帘，勾选「**允许斜屋檐**」；
-   - 若水帘朝里翻了，勾选「**翻转朝向**」。
-3. 工具会自动向下射线检测地面高度，也可以拖动场景中的 A/B 手柄微调位置。
-4. 点击「**生成屋檐水帘**」：自动生成带 6×6 Houdini 连续流态、受风摆动、落地溅水条与散射滴水粒子的独立物体，并自动放进 `Layer 1 (TransparentFX)`。
+2. 选择屋檐形状模式：
+   - **两点弧线 (`A → B`)**：点选「**在场景中点选 A → B**」依次点出屋檐两端；对于**中式飞檐翘角**，把「**竖向拱度 (m)**」往负值拖（中间下垂、两端翘起）或直接拖动 Scene 视口里的**绿色中点球形手柄 M**，即可贴合任意三维飞檐与圆弧；「**水平弧度 (m)**」用于向外拱出或向内凹进。
+   - **多点曲线 (`Spline`)**：点选「**在场景中连续点选屋檐**」，沿屋檐边缘依次左键布点（右键或 `Esc` 结束）。开启「**平滑曲线**」适配 S 形/圆形屋檐，关闭适配**八角亭/方亭**折角；勾选「**闭合环形**」可一键围出整圈凉亭水帘。
+3. 勾选「**自动测高**」与「**逐段贴合起伏地面**」，水帘底边会自动贴合下方斜坡、台阶或高低地面；若朝向反了勾选「**翻转朝向**」。
+4. 点击「**生成屋檐水帘**」：自动生成沿曲线弯曲的 6×6 Houdini 连续水帘、沿地面弧线分布的 3D 溅水与弹跳水珠、以及沿曲线檐口发射的下落水滴粒子，并自动放进 `Layer 1 (TransparentFX)`。
 
 ---
 

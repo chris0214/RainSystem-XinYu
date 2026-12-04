@@ -1,4 +1,4 @@
-# VRCRainSystem v1.3.5 — VRChat PCVR 世界快速接入指南
+# VRCRainSystem v1.3.6 — VRChat PCVR 世界快速接入指南
 
 一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11）** 的 100% 自包含写实降雨系统（零外部依赖）。核心雨滴、水花、体积雨雾、屋檐水帘、斜坡 5 层光流流水与可开合日系透明雨伞均由 Houdini 22 离线烘焙与程序化生成。
 
@@ -12,7 +12,7 @@
    - **地面 / 斜坡 / 墙面**：直接拖用 `Presets/PolyHavenCC0/` 内 5 套 CC0 湿润建筑材质预设，或将自有材质 Shader 切为 **`VRCRain/Surface/LitWetSurface`**（面板顶部支持一键「补全雨效贴图」；水平面自动镜面积水与踩水波纹，12°–90° 斜坡与墙面自动 5 层 Houdini 顺坡光流流水无逆流；移动物体勾选「移动物体锁 UV」）。
    - **Unity 原生 Terrain**：把地形材质设为 `Materials/M_VRCRain_WetTerrain.mat`（`VRCRain/Terrain/LitWetTerrain`）。
    - **树叶 / 灌木**：材质切为 **`VRCRain/Foliage/LitWetFoliage`**（示例：`Materials/M_VRCRain_DemoWetFoliage.mat`），支持暴风摇摆、雨滴打叶微颤与屋顶干湿遮挡。
-   - **屋檐水帘**：拖入 `Prefabs/VRCRain_EaveDripStrip.prefab`，或打开 **`Tools -> VRCRain -> 屋檐拉线工具`** 在任意平檐/斜屋檐点选 A→B 一键生成。
+   - **屋檐水帘**：拖入 `Prefabs/VRCRain_EaveDripStrip.prefab`，或打开 **`Tools -> VRCRain -> 屋檐拉线工具`**，支持直线/斜屋檐、**中式飞檐翘角（两点弧线 + 竖向拱度/水平弧度）**以及**圆形/八角亭多点曲线与闭合环形**一键生成。
    - **多人同步可开合透明伞**：拖入 `Prefabs/VRCRain_ClearUmbrella.prefab`（已配好 `VRC_Pickup` 竖直 `ExactGripPoint` + `Layer 13 Pickup` 防撞触发器 + `VRCObjectSync` + Houdini 三帧真实机械 BlendShape），将 `ShelterCenter` 拖入控制器的 `Umbrella Canopies`（最多 4 把），并把控制器拖入伞的 `weatherController`。举伞按 VR 扳机 / 桌面左键即可全房间同步开合（只挡空中雨丝与溅水，不会违和吹干地面水洼）。
 
 ---
