@@ -224,12 +224,12 @@ Shader "VRCRain/Particle/RainStreak"
                 float farFade = 1.0 - saturate((i.eyeDist - _FarFadeDistance * 0.54) / max(1.0, _FarFadeDistance * 0.46));
                 float alpha = dropSample.a * i.color.a * _TintColor.a * dropVar * gustMod * nearFade * farFade * weatherGate;
 
-                // 4. Overhead roof occlusion clip (zero rain inside covered shelters; umbrella rim drops ignore self-shelter!)
+                // 4. Strict zero-penetration overhead roof & air-wall occlusion clip (zero rain poking through thin/curved ceilings!)
                 if (_UseRoofOcclusion > 0.5)
                 {
                     alpha *= (_IgnoreUmbrellaShelter > 0.5)
-                        ? VRCRain_SampleBuildingRoofOnly(i.worldPos)
-                        : VRCRain_SampleRoofExposure(i.worldPos);
+                        ? VRCRain_SampleAirRainBuildingOnly(i.worldPos)
+                        : VRCRain_SampleAirRainExposure(i.worldPos);
                 }
 
                 #if defined(SOFTPARTICLES_ON)

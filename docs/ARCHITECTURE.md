@@ -2,7 +2,7 @@
 
 ## 1. Global Shader Uniform Contract (`_UdonVRCRain_*`)
 
-`VRCRainWeatherController` publishes weather, lighting, footstep, roof-depth, and umbrella state every frame (or via SceneView preview in Edit Mode) through a single shared global uniform contract consumed by all 10 shaders (and optionally `RainWindow`):
+`VRCRainWeatherController` publishes weather, lighting, footstep, roof-depth, and umbrella state every frame (or via SceneView preview in Edit Mode) through a single shared global uniform contract consumed by all 12 shaders (and optionally `RainWindow`):
 
 | Global Property | Type | Packing / Meaning |
 | :--- | :---: | :--- |
@@ -17,15 +17,17 @@
 | `_UdonVRCRain_OccRange` | `float4` | `x` = Near, `y` = Far, `z` = Depth Bias, `w` = Edge Softness |
 | `_UdonVRCRain_Umbrella0..3` | `float4` | Up to 4 active open umbrellas: `xyz` = `ShelterCenter` world pos, `w` = Shelter Radius (`0` when folded/inactive) |
 | `_UdonVRCRain_Foot0..5` | `float4` | 6 concurrent avatar footstep puddle ripple rings: `xyz` = World Pos, `w` = Age in seconds (`< 0` inactive) |
+| `_UdonVRCRain_ShowBlockersInEditor` | `float` | Editor-only (`Camera.onPreCull`): `1.0` solely in Edit-Mode SceneView when preview is toggled on; strictly `0.0` in GameView, Play Mode, Mirrors & VRChat |
 
 ---
 
 ## 2. Roof Occlusion vs. Umbrella Shelter Split
 
 To stay physically plausible in VRChat:
-- **Static Building Roofs (`VRCRain_SampleBuildingRoofNormal` / `VRCRain_SampleBuildingRoofOnly`)**:
+- **Static Building Roofs & Unlimited No-Rain Air-Walls (`VRCRain_SampleBuildingRoofNormal` / `VRCRain_SampleBuildingRoofOnly`)**:
   - Samples `_UdonVRCRain_OccDepthTex` with 4-tap PCF soft edges and horizontal normal bias for vertical walls.
-  - Drives **all surface wetness, puddles, slope/wall runoff, and foliage soaking/wind sway** — indoor areas stay dry & still, while carrying an umbrella outdoors **never** blow-dries wet streets or erases puddles.
+  - Combines seamlessly with arbitrary numbers of `VRCRain_NoRainZone` cubes/cylinders/custom meshes (`VRCRain/Utility/NoRainBlocker`): its `Queue = AlphaTest+49` (2499) + `ForceNoShadowCasting` + `LightMode = Always` depth-only pass writes into `RT_VRCRain_HeightDepth` ONLY when `unity_OrthoParams.w > 0.5 && abs(UNITY_MATRIX_V[2].y) > 0.998 && length(_WorldSpaceCameraPos - _UdonVRCRain_OccOrigin.xyz) <= 0.50`, guaranteeing unlimited count, arbitrary 3D shapes/rotations, 0 real light shadows, 0 `_CameraDepthTexture` pollution, and 0 pixels in Game/VRChat/Mirrors.
+  - Drives **all surface wetness, puddles, slope/wall runoff, non-destructive wet overlays, and foliage soaking/wind sway** — indoor areas stay dry & still, while carrying an umbrella outdoors **never** blow-dries wet streets or erases puddles.
   - Also used by `VRCRain_UmbrellaRimDrip.shader` & `M_VRCRain_UmbrellaRimDrop.mat` so umbrella drips vanish indoors without self-clipping outdoors.
 - **Dynamic Open Umbrellas (`VRCRain_SampleUmbrellaExposure`, combined in `VRCRain_SampleRoofExposure`)**:
   - Shields **in-air falling rain (`RainStreak`, `ParallaxRainShells`)**, **3D ground splashes (`GroundSplash`)**, and **active horizontal puddle raindrop impact ripples** directly beneath an open umbrella canopy (`dy ∈ [-0.10, 4.2]`, wind-shifted slightly downwind).
@@ -33,7 +35,7 @@ To stay physically plausible in VRChat:
 
 ---
 
-## 3. Shader Suite (10 Self-Contained PCVR D3D11 Shaders)
+## 3. Shader Suite (12 Self-Contained PCVR D3D11 Shaders)
 
 | Shader Name | File | Purpose |
 | :--- | :--- | :--- |
@@ -43,6 +45,8 @@ To stay physically plausible in VRChat:
 | `VRCRain/Particle/GroundSplash` | `VRCRain_Splash.shader` | 3D FLIP crown splashes & beads lock-stepped to analytical Voronoi ripple grid |
 | `VRCRain/Particle/RoofEaveDrip` | `VRCRain_RoofDrip.shader` | 6×6 Houdini loop eave water curtains with wind sway & GrabPass refraction |
 | `VRCRain/Surface/LitWetSurface` | `VRCRain_WetSurface.shader` | Standard PBR wet surface: mirror puddles, 3-layer ripples, footstep wakes, 5-layer downhill Houdini Flow + 1K Optical Flow |
+| `VRCRain/Overlay/WetRainOverlay` | `VRCRain_WetOverlay.shader` | Non-destructive single-pass Premultiplied-Alpha rain overlay (wet darkening, cubemap + 4-point-light specular, ripples, footsteps & 5-layer downhill wall streams) for `lilToon` / `lilPBR` / `Poiyomi` / custom shaders |
+| `VRCRain/Utility/NoRainBlocker` | `VRCRain_NoRainBlocker.shader` | Unlimited-count indoor No-Rain air-wall writing exclusively into `OverheadOcclusionCamera` depth (`ForceNoShadowCasting`, invisible in Game/VRChat, translucent cyan wireframe in Edit-Mode SceneView) |
 | `VRCRain/Terrain/LitWetTerrain` | `VRCRain_TerrainWetSurface.shader` | 4-splat Unity Terrain wetness + constant-vector 4-cardinal downhill flow + shared-sampler 1K Optical Flow (<= 16 D3D11 samplers) |
 | `VRCRain/Foliage/LitWetFoliage` | `VRCRain_WetFoliage.shader` | Double-sided cutout wet foliage with storm wind sway, raindrop patter tremor & subsurface backlit glow |
 | `VRCRain/Props/ClearUmbrellaCanopy` | `VRCRain_ClearUmbrellaCanopy.shader` | Self-contained hydrophobic PVC canopy refraction + 1K Optical Flow (`_FLOW_OPTICALFLOW_ON`) sharing `GrabPass { "_VRCRainWindowGrab" }` |

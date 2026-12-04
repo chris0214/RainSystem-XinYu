@@ -21,6 +21,7 @@ namespace VRCRain.Editor
         private const string PrefKeyLiveRain = "VRCRain_SceneViewLiveRainDrops";
         private const string PrefKeySceneHud = "VRCRain_SceneViewQuickHud";
         private const string PrefKeyHudExpanded = "VRCRain_SceneViewHudExpanded";
+        private const string PrefKeyShowBlockers = "VRCRain_SceneViewShowBlockers";
 
         private static double _nextCheckTime;
         private static double _lastRainSimTime;
@@ -34,6 +35,9 @@ namespace VRCRain.Editor
         private static Vector3 _lastWind;
         private static bool _lastUseOcc;
         private static float _lastOrthoSize = -1f;
+        private static int _lastSelBlockerId;
+        private static Matrix4x4 _lastSelBlockerMatrix;
+        private static bool _lastSelBlockerActive;
 
         // Edit-Mode interactive Lightning & Footstep test pulses (for instant artist preview!)
         private static double _editorFlashStart = -999.0;
@@ -103,6 +107,16 @@ namespace VRCRain.Editor
             }
         }
 
+        public static bool ShowBlockersInEditor
+        {
+            get => EditorPrefs.GetBool(PrefKeyShowBlockers, true);
+            set
+            {
+                EditorPrefs.SetBool(PrefKeyShowBlockers, value);
+                SceneView.RepaintAll();
+            }
+        }
+
         static VRCRainSceneViewPreview()
         {
             if (Application.isBatchMode)
@@ -112,11 +126,23 @@ namespace VRCRain.Editor
 
             EditorApplication.update += OnEditorUpdate;
             SceneView.duringSceneGui += OnSceneGUI;
+            Camera.onPreCull += OnCameraPreCull;
             EditorSceneManager.sceneOpened += OnSceneOpened;
             EditorApplication.hierarchyChanged += OnHierarchyChanged;
             EditorApplication.playModeStateChanged += OnPlayModeChanged;
             AssemblyReloadEvents.beforeAssemblyReload += CleanupAll;
             EditorApplication.delayCall += ForceRefreshNow;
+        }
+
+        private static void OnCameraPreCull(Camera cam)
+        {
+            if (cam == null) return;
+            // Show translucent NoRainBlocker boxes ONLY in Unity Edit-Mode SceneView — 100% hidden in GameView, Play Mode & Depth cameras!
+            bool show = !Application.isBatchMode
+                && !EditorApplication.isPlayingOrWillChangePlaymode
+                && ShowBlockersInEditor
+                && cam.cameraType == CameraType.SceneView;
+            Shader.SetGlobalFloat("_UdonVRCRain_ShowBlockersInEditor", show ? 1.0f : 0.0f);
         }
 
         public static bool SceneHudExpanded
@@ -170,7 +196,20 @@ namespace VRCRain.Editor
             return true;
         }
 
-        [MenuItem("Tools/VRCRain/视口预览/立即刷新遮挡", false, 23)]
+        [MenuItem("Tools/VRCRain/视口预览/防雨空气墙", false, 23)]
+        public static void ToggleShowBlockersMenu()
+        {
+            ShowBlockersInEditor = !ShowBlockersInEditor;
+        }
+
+        [MenuItem("Tools/VRCRain/视口预览/防雨空气墙", true, 23)]
+        private static bool ToggleShowBlockersMenuValidate()
+        {
+            Menu.SetChecked("Tools/VRCRain/视口预览/防雨空气墙", ShowBlockersInEditor);
+            return true;
+        }
+
+        [MenuItem("Tools/VRCRain/视口预览/立即刷新遮挡", false, 24)]
         public static void ForceRefreshNow()
         {
             if (Application.isBatchMode || EditorApplication.isPlayingOrWillChangePlaymode)
@@ -284,6 +323,8 @@ namespace VRCRain.Editor
 
         private static void CleanupAll()
         {
+            Camera.onPreCull -= OnCameraPreCull;
+            Shader.SetGlobalFloat("_UdonVRCRain_ShowBlockersInEditor", 0.0f);
             DestroyPreviewCamera();
             DestroyPreviewRain();
         }
@@ -572,7 +613,48 @@ namespace VRCRain.Editor
             }
             _nextCheckTime = now + 0.10;
 
+            // Live WYSIWYG refresh when user drags/scales/rotates or toggles a NoRainBlocker (or its parent group) in SceneView!
+            GameObject activeGO = Selection.activeGameObject;
+            if (activeGO != null)
+            {
+                Renderer blockerR = FindNoRainBlockerRenderer(activeGO);
+                if (blockerR != null)
+                {
+                    int id = activeGO.GetInstanceID();
+                    Matrix4x4 mat = activeGO.transform.localToWorldMatrix;
+                    bool act = activeGO.activeInHierarchy && blockerR.enabled;
+                    if (id != _lastSelBlockerId || mat != _lastSelBlockerMatrix || act != _lastSelBlockerActive)
+                    {
+                        _lastSelBlockerId = id;
+                        _lastSelBlockerMatrix = mat;
+                        _lastSelBlockerActive = act;
+                        _forceDirty = true;
+                    }
+                }
+            }
+
             RefreshPreviewIfAvailable();
+        }
+
+        private static Renderer FindNoRainBlockerRenderer(GameObject go)
+        {
+            Renderer direct = go.GetComponent<Renderer>();
+            if (direct != null && direct.sharedMaterial != null && direct.sharedMaterial.shader != null
+                && direct.sharedMaterial.shader.name == "VRCRain/Utility/NoRainBlocker")
+            {
+                return direct;
+            }
+            Renderer[] children = go.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < children.Length; i++)
+            {
+                Renderer r = children[i];
+                if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null
+                    && r.sharedMaterial.shader.name == "VRCRain/Utility/NoRainBlocker")
+                {
+                    return r;
+                }
+            }
+            return null;
         }
 
         private static void RefreshPreviewIfAvailable()
@@ -675,6 +757,15 @@ namespace VRCRain.Editor
             bool rtReady = occRT != null && occRT.width > 0 && occRT.height > 0 && (occRT.IsCreated() || occRT.Create());
             if (ctrl.useOverheadOcclusion && srcCam != null && rtReady)
             {
+                // Push _UdonVRCRain_OccOrigin BEFORE pCam.Render() so VRCRain_NoRainBlocker's
+                // OverheadOcclusionOnly ShadowCaster pass matches _WorldSpaceCameraPos == _UdonVRCRain_OccOrigin!
+                Shader.SetGlobalVector("_UdonVRCRain_OccOrigin", new Vector4(sx, sy, sz, 1.0f / diam));
+                Shader.SetGlobalVector("_UdonVRCRain_OccRange", new Vector4(
+                    srcCam.nearClipPlane,
+                    srcCam.farClipPlane,
+                    ctrl.occlusionSurfaceBias,
+                    ctrl.occlusionVerticalSoftness));
+
                 Camera pCam = EnsurePreviewCamera();
                 pCam.orthographicSize = ctrl.occlusionOrthoSize;
                 pCam.nearClipPlane = srcCam.nearClipPlane;
@@ -687,12 +778,6 @@ namespace VRCRain.Editor
                 pCam.Render();
                 pCam.targetTexture = null;
 
-                Shader.SetGlobalVector("_UdonVRCRain_OccOrigin", new Vector4(sx, sy, sz, 1.0f / diam));
-                Shader.SetGlobalVector("_UdonVRCRain_OccRange", new Vector4(
-                    srcCam.nearClipPlane,
-                    srcCam.farClipPlane,
-                    ctrl.occlusionSurfaceBias,
-                    ctrl.occlusionVerticalSoftness));
                 Shader.SetGlobalTexture("_UdonVRCRain_OccDepthTex", occRT);
             }
             else
@@ -782,6 +867,7 @@ namespace VRCRain.Editor
         {
             Shader.SetGlobalVector("_UdonVRCRain_Params", Vector4.zero);
             Shader.SetGlobalVector("_UdonVRCRain_OccOrigin", Vector4.zero);
+            Shader.SetGlobalFloat("_UdonVRCRain_ShowBlockersInEditor", 0.0f);
             _hasPushedPreview = false;
             _forceDirty = true;
             SceneView.RepaintAll();

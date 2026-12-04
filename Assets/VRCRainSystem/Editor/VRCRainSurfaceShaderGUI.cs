@@ -197,7 +197,7 @@ namespace VRCRain.Editor
             }
         }
 
-        private static void DrawFlowTierReadout(Material mat, bool isTerrain)
+        internal static void DrawFlowTierReadout(Material mat, bool isTerrain)
         {
             float rain = 0.8f;
             VRCRainWeatherController ctrl = Object.FindObjectOfType<VRCRainWeatherController>();
@@ -233,7 +233,7 @@ namespace VRCRain.Editor
             EditorGUILayout.LabelField(status, VRCRainEditorUI.MiniMutedStyle);
         }
 
-        private static void ApplyWallFlowPresetAll(MaterialEditor editor, float density, float bias, float aspect)
+        internal static void ApplyWallFlowPresetAll(MaterialEditor editor, float density, float bias, float aspect)
         {
             Undo.RecordObjects(editor.targets, "Apply Wall Flow Density Preset");
             foreach (Object obj in editor.targets)
@@ -277,7 +277,7 @@ namespace VRCRain.Editor
             EditorGUILayout.Space(2f);
         }
 
-        private static bool IsMissingRainTextures(Material mat)
+        internal static bool IsMissingRainTextures(Material mat)
         {
             if (mat.HasProperty("_PuddleMaskTex") && mat.GetTexture("_PuddleMaskTex") == null) return true;
             if (mat.HasProperty("_FlowRainArray") && mat.GetTexture("_FlowRainArray") == null) return true;
@@ -285,7 +285,7 @@ namespace VRCRain.Editor
             return false;
         }
 
-        private static void AssignDefaultRainTexturesAll(MaterialEditor editor)
+        internal static void AssignDefaultRainTexturesAll(MaterialEditor editor)
         {
             Texture2D puddleMask = AssetDatabase.LoadAssetAtPath<Texture2D>(PuddleMaskPath);
             Texture2D puddleWind = AssetDatabase.LoadAssetAtPath<Texture2D>(PuddleWindPath);
@@ -310,7 +310,7 @@ namespace VRCRain.Editor
             }
         }
 
-        private static void SetQualityAll(MaterialEditor editor, int mode)
+        internal static void SetQualityAll(MaterialEditor editor, int mode)
         {
             Undo.RecordObjects(editor.targets, "Set VRCRain Surface Quality");
             foreach (Object obj in editor.targets)
@@ -324,7 +324,7 @@ namespace VRCRain.Editor
             }
         }
 
-        private static void SyncKeywords(Material m)
+        internal static void SyncKeywords(Material m)
         {
             if (m.HasProperty("_VRCRAIN_QUALITY"))
             {
@@ -420,6 +420,176 @@ namespace VRCRain.Editor
                 VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_FallbackWetness", "默认湿润");
                 materialEditor.EnableInstancingField();
                 EditorGUILayout.EndVertical();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Native-Unity-styled ShaderGUI for VRCRain/Overlay/WetRainOverlay.
+    /// Non-destructive single-pass rain overlay that layers wet darkening, reflection, ripples,
+    /// and 5-layer Houdini downhill wall/slope runoff onto lilToon / lilPBR / Poiyomi / custom shaders.
+    /// </summary>
+    public class VRCRainOverlayShaderGUI : ShaderGUI
+    {
+        public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] props)
+        {
+            Material mat = materialEditor.target as Material;
+            if (mat == null)
+            {
+                base.OnGUI(materialEditor, props);
+                return;
+            }
+
+            EditorGUI.BeginChangeCheck();
+
+            // Top Toolbar
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Label("VRCRain · 叠加雨水层", EditorStyles.boldLabel);
+            GUILayout.FlexibleSpace();
+
+            if (mat.HasProperty("_VRCRAIN_QUALITY"))
+            {
+                bool isLite = Mathf.RoundToInt(mat.GetFloat("_VRCRAIN_QUALITY")) == 1;
+                if (GUILayout.Toggle(!isLite, new GUIContent("高画质", "完整涟漪、斜坡光流与高精度积水计算"), EditorStyles.miniButtonLeft, GUILayout.Width(48f)) && isLite)
+                    VRCRainSurfaceShaderGUI.SetQualityAll(materialEditor, 0);
+                if (GUILayout.Toggle(isLite, new GUIContent("轻量", "精简部分采样，适合大面积远景建筑"), EditorStyles.miniButtonRight, GUILayout.Width(40f)) && !isLite)
+                    VRCRainSurfaceShaderGUI.SetQualityAll(materialEditor, 1);
+            }
+
+            if (VRCRainSurfaceShaderGUI.IsMissingRainTextures(mat))
+            {
+                GUILayout.Space(4f);
+                if (GUILayout.Button(new GUIContent("补全雨效贴图", "自动填入 VRCRainSystem 默认积水遮罩与 5 层光流贴图"), EditorStyles.miniButton, GUILayout.Width(82f)))
+                {
+                    VRCRainSurfaceShaderGUI.AssignDefaultRainTexturesAll(materialEditor);
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.Space(2f);
+
+            // 1. Overlay Blending Strength
+            if (VRCRainEditorUI.DrawSectionHeader("OvBlend", "叠加混合强度", true))
+            {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField("非破坏性叠加在原 Shader（lilToon / lilPBR / 自定义等）表面，晴天时自动完全隐形。", VRCRainEditorUI.WordWrapMiniStyle);
+                EditorGUILayout.Space(2f);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_OverlayMasterOpacity", "总叠加权重", "整体缩放雨水叠加层的变暗与反光强度（0 = 完全透明）。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_OverlayDarkenStrength", "潮湿压暗强度", "模拟多孔石材/木质吸水变暗的叠加深度。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_OverlayReflectStrength", "水膜环境反射", "积水与湿润水膜对环境反射探针与闪电的镜面反射倍率。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_OverlaySpecularBoost", "灯光高光倍率", "方向光与 4 盏实时点光源在涟漪与墙面水流上的高光强度。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_Cull", "剔除模式", "默认 Back；若底层模型为双面无厚度纸片可改为 Off。");
+                EditorGUILayout.EndVertical();
+            }
+
+            // 2. Wetness & Puddles
+            if (VRCRainEditorUI.DrawSectionHeader("OvPuddles", "积水与潮湿", true))
+            {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_UseRoofOcclusion", "屋顶与空气墙防漏", "采样顶视深度图，使屋顶与防雨空气墙下方保持干燥隐形。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_UseLocalUV", "移动物体锁 UV", "用于电梯、载具等可移动物体，避免世界坐标雨纹漂移。");
+                EditorGUILayout.Space(2f);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_PuddleCoverage", "积水覆盖率", "水平地面/桌面最大积水面积占比，0 为仅湿润与立面流水。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_PuddleScale", "积水分布尺度", "世界空间低洼积水噪波的尺寸频率。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_PuddleSharpness", "水岸边缘锐度", "数值越大，积水与潮湿区边界越清晰。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_SlopeCutoff", "斜坡积水阈值", "表面法线 Y 低于此值的斜坡不再蓄水（改为流动水痕）。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_SlopeFalloff", "斜坡过渡宽", "积水区向斜坡流水区过渡的柔化宽度。");
+                EditorGUILayout.Space(2f);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_WetSmoothness", "潮湿光滑度", "无积水但已淋湿区域的水膜高光光滑度。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_PuddleSmoothness", "积水光滑度", "积水洼镜面反射清晰度（越高越像镜面）。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_PuddleTint", "积水色调", "深洼处积水微弱染色。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_PuddleTintStrength", "水色浓度", "积水染色叠加深度。");
+                EditorGUILayout.EndVertical();
+            }
+
+            // 3. Ripples & Wind
+            if (VRCRainEditorUI.DrawSectionHeader("OvRipples", "雨滴涟漪与风纹", false))
+            {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_RippleTiling", "涟漪密度", "世界空间雨滴落水涟漪网格密度。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_RippleSpeed", "扩散频率", "涟漪向外扩散与消散的速度（Hz）。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_RippleStrength", "涟漪强度", "积水表面涟漪法线凹凸幅度。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_RippleCrestHighlight", "波峰高光", "雨滴砸击水面的瞬时亮环高光。");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_FootRippleStrength", "踩水波纹强度", "玩家踩过积水时产生扩散涟漪的强度倍率。");
+                EditorGUILayout.Space(3f);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_WindRippleStrength", "微风波纹张力", "设为 0 保持镜面静止积水；略微提高增加微风细波。");
+                if (mat.HasProperty("_WindRippleStrength") && mat.GetFloat("_WindRippleStrength") > 0.0005f)
+                {
+                    EditorGUI.indentLevel++;
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_WindRippleTiling", "风纹密度");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_WindRippleSpeed", "风纹速度");
+                    EditorGUI.indentLevel--;
+                }
+                EditorGUILayout.EndVertical();
+            }
+
+            // 4. Wall & Slope Optical Flow Runoff
+            if (VRCRainEditorUI.DrawSectionHeader("OvRunoff", "立面与斜坡流水", true))
+            {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_EnableWallDrips", "启用动态流水", "在墙面、立柱、角色服饰或建筑外墙启用 5 层 Houdini 光流滑落水流。");
+                bool dripsOn = !mat.HasProperty("_EnableWallDrips") || mat.GetFloat("_EnableWallDrips") > 0.5f;
+                if (dripsOn)
+                {
+                    EditorGUILayout.BeginHorizontal();
+                    EditorGUILayout.PrefixLabel(new GUIContent("流态快选", "快速切换稀疏水珠、常规中雨或暴雨急流效果。"));
+                    if (GUILayout.Button("稀疏水珠", EditorStyles.miniButtonLeft, GUILayout.Height(18f)))
+                        VRCRainSurfaceShaderGUI.ApplyWallFlowPresetAll(materialEditor, 0.35f, -1.2f, 1.0f);
+                    if (GUILayout.Button("常规", EditorStyles.miniButtonMid, GUILayout.Height(18f)))
+                        VRCRainSurfaceShaderGUI.ApplyWallFlowPresetAll(materialEditor, 1.0f, 0.0f, 1.0f);
+                    if (GUILayout.Button("暴雨急流", EditorStyles.miniButtonRight, GUILayout.Height(18f)))
+                        VRCRainSurfaceShaderGUI.ApplyWallFlowPresetAll(materialEditor, 1.55f, 1.0f, 1.25f);
+                    EditorGUILayout.EndHorizontal();
+
+                    VRCRainSurfaceShaderGUI.DrawFlowTierReadout(mat, false);
+
+                    EditorGUI.indentLevel++;
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripDensity", "水流密度", "控制立面与斜坡水流疏密（0=关闭，0.3=稀疏水珠，1.0=跟随雨量，>1=暴雨加浓）。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_FlowLayerBias", "流态档位偏移", "在 5 层 Houdini 烘焙流态间手动偏移（-4 极稀疏，+4 暴雨密集）。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripScale", "水珠尺寸", "数值越大，水滴与水痕越细小。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripAspect", "纵向拉伸", ">1 拉长为细竖流，<1 偏圆润水珠。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripSpeed", "滑落速度", "水滴顺重力向下滑落的速度倍率。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripStrength", "立体凹凸", "水珠与水流轨迹的法线凹凸强度。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripTrailDarken", "水痕压暗", "水流轨迹的深色湿印强度。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripTrailGloss", "水痕光滑度", "湿润水流轨迹的镜面高光锐度。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_DripSlopeStart", "斜坡起始角", "表面倾斜阈值（0.08≈15°缓坡起效，0.35≈仅陡坡与立墙起效）。");
+                    VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_FlowMotionScale", "光流补帧强度", "默认 1.0 精确匹配烘焙运动矢量。");
+                    EditorGUI.indentLevel--;
+                }
+
+                EditorGUILayout.Space(3f);
+                if (VRCRainEditorUI.DrawSubFoldout("OvRainTex", "雨效贴图槽位", false))
+                {
+                    EditorGUI.indentLevel++;
+                    VRCRainSurfaceShaderGUI.DrawSingleLineTex(materialEditor, props, "_PuddleMaskTex", "积水洼地遮罩");
+                    VRCRainSurfaceShaderGUI.DrawSingleLineTex(materialEditor, props, "_PuddleWindNormal", "水面微风法线");
+                    VRCRainSurfaceShaderGUI.DrawSingleLineTex(materialEditor, props, "_FlowRainArray", "5 层水流数组");
+                    VRCRainSurfaceShaderGUI.DrawSingleLineTex(materialEditor, props, "_FlowMotionArray", "5 层光流数组");
+                    EditorGUI.indentLevel--;
+                }
+                EditorGUILayout.EndVertical();
+            }
+
+            // 5. Fallback & Rendering
+            if (VRCRainEditorUI.DrawSectionHeader("OvFallback", "无主控回退与渲染", false))
+            {
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_FallbackRain", "默认雨量");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_FallbackWetness", "默认湿润");
+                VRCRainSurfaceShaderGUI.DrawProp(materialEditor, props, "_FallbackPuddle", "默认积水");
+                materialEditor.EnableInstancingField();
+                EditorGUILayout.EndVertical();
+            }
+
+            if (EditorGUI.EndChangeCheck())
+            {
+                foreach (Object obj in materialEditor.targets)
+                {
+                    if (obj is Material m)
+                    {
+                        VRCRainSurfaceShaderGUI.SyncKeywords(m);
+                        EditorUtility.SetDirty(m);
+                    }
+                }
             }
         }
     }

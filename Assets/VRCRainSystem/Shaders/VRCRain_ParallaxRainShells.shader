@@ -203,8 +203,8 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
                     discard;
                 }
 
-                // Per-pixel overhead roof occlusion (ZERO parallax rain sheets ever leak inside roofs/pavilions!)
-                float roofExp = (_UseRoofOcclusion > 0.5) ? VRCRain_SampleRoofExposure(i.worldPos) : 1.0;
+                // Per-pixel strict zero-penetration overhead roof & air-wall occlusion (ZERO rain sheets leak under thin/curved ceilings!)
+                float roofExp = (_UseRoofOcclusion > 0.5) ? VRCRain_SampleAirRainExposure(i.worldPos) : 1.0;
                 if (roofExp <= 0.01)
                 {
                     discard;

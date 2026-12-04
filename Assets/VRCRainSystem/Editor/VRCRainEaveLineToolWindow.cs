@@ -1114,7 +1114,7 @@ namespace VRCRain.Editor
         private readonly VRCRainEaveToolDrawer _drawer = new VRCRainEaveToolDrawer();
         private Vector2 _scroll;
 
-        [MenuItem("Tools/VRCRain/屋檐拉线工具", false, 2)]
+        [MenuItem("Tools/VRCRain/屋檐拉线工具", false, 3)]
         public static void OpenWindow()
         {
             VRCRainControlPanelWindow.OpenTab(VRCRainControlPanelWindow.StudioTab.EaveTool);

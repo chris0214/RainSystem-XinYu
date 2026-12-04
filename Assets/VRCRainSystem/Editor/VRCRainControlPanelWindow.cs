@@ -15,12 +15,13 @@ namespace VRCRain.Editor
         public enum StudioTab
         {
             Weather = 0,
-            EaveTool = 1,
-            Validator = 2
+            QuickSetup = 1,
+            EaveTool = 2,
+            Validator = 3
         }
 
         private const string MatDir = "Assets/VRCRainSystem/Materials";
-        private static readonly string[] TabTitles = { "天气与画面", "屋檐拉线", "体检与导出" };
+        private static readonly string[] TabTitles = { "天气与画面", "快速接入", "屋檐拉线", "体检与导出" };
 
         private static readonly GUIContent[] WeatherPresetItems =
         {
@@ -47,6 +48,7 @@ namespace VRCRain.Editor
         private StudioTab _activeTab = StudioTab.Weather;
         private Vector2 _scrollPos;
 
+        private readonly VRCRainQuickSetupDrawer _quickSetupDrawer = new VRCRainQuickSetupDrawer();
         private readonly VRCRainEaveToolDrawer _eaveDrawer = new VRCRainEaveToolDrawer();
         private readonly VRCRainValidatorDrawer _validatorDrawer = new VRCRainValidatorDrawer();
         private readonly List<Material> _sceneWetMats = new List<Material>();
@@ -89,7 +91,11 @@ namespace VRCRain.Editor
                 _eaveDrawer.CancelPickMode();
             }
             _activeTab = tab;
-            if (_activeTab == StudioTab.Validator)
+            if (_activeTab == StudioTab.Weather)
+            {
+                RefreshSceneWetMaterials();
+            }
+            else if (_activeTab == StudioTab.Validator)
             {
                 _validatorDrawer.RunScan();
             }
@@ -121,6 +127,11 @@ namespace VRCRain.Editor
             }
         }
 
+        private void OnSelectionChange()
+        {
+            Repaint();
+        }
+
         private void OnSceneGUI(SceneView sv)
         {
             if (_activeTab == StudioTab.EaveTool)
@@ -141,6 +152,13 @@ namespace VRCRain.Editor
             _matUmbrellaRim    = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_UmbrellaRimCurtain.mat");
         }
 
+        private static bool IsBatchWetSurfaceShader(string shaderName)
+        {
+            return shaderName == "VRCRain/Surface/LitWetSurface"
+                || shaderName == "VRCRain/Terrain/LitWetTerrain"
+                || shaderName == "VRCRain/Overlay/WetRainOverlay";
+        }
+
         private void RefreshSceneWetMaterials()
         {
             _sceneWetMats.Clear();
@@ -155,8 +173,7 @@ namespace VRCRain.Editor
                 {
                     Material m = mats[i];
                     if (m == null || m.shader == null || seen.Contains(m)) continue;
-                    string sn = m.shader.name;
-                    if (sn == "VRCRain/Surface/LitWetSurface" || sn == "VRCRain/Terrain/LitWetTerrain")
+                    if (IsBatchWetSurfaceShader(m.shader.name))
                     {
                         seen.Add(m);
                         _sceneWetMats.Add(m);
@@ -184,20 +201,16 @@ namespace VRCRain.Editor
 
         private Material GetActiveSurfaceTarget()
         {
-            if (Selection.activeObject is Material selMat && selMat.shader != null)
+            if (Selection.activeObject is Material selMat && selMat.shader != null && IsBatchWetSurfaceShader(selMat.shader.name))
             {
-                string sn = selMat.shader.name;
-                if (sn == "VRCRain/Surface/LitWetSurface" || sn == "VRCRain/Terrain/LitWetTerrain")
-                    return selMat;
+                return selMat;
             }
             if (Selection.activeGameObject != null)
             {
                 Renderer r = Selection.activeGameObject.GetComponent<Renderer>();
-                if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null)
+                if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null && IsBatchWetSurfaceShader(r.sharedMaterial.shader.name))
                 {
-                    string sn = r.sharedMaterial.shader.name;
-                    if (sn == "VRCRain/Surface/LitWetSurface" || sn == "VRCRain/Terrain/LitWetTerrain")
-                        return r.sharedMaterial;
+                    return r.sharedMaterial;
                 }
             }
             return _sceneWetMats.Count > 0 ? _sceneWetMats[0] : null;
@@ -244,6 +257,9 @@ namespace VRCRain.Editor
                 case StudioTab.Weather:
                     DrawWeatherTab(ctrl);
                     break;
+                case StudioTab.QuickSetup:
+                    _quickSetupDrawer.DrawGUI();
+                    break;
                 case StudioTab.EaveTool:
                     _eaveDrawer.DrawGUI();
                     break;
@@ -267,7 +283,7 @@ namespace VRCRain.Editor
         {
             EditorGUILayout.BeginHorizontal(HeaderStyle);
             GUILayout.Label("VRCRain", EditorStyles.boldLabel);
-            GUILayout.Label("v1.3.6", VRCRainEditorUI.MiniMutedStyle);
+            GUILayout.Label("v1.4.0", VRCRainEditorUI.MiniMutedStyle);
             GUILayout.FlexibleSpace();
 
             if (ctrl != null)
@@ -343,6 +359,13 @@ namespace VRCRain.Editor
                 EditorStyles.miniButtonMid, GUILayout.Height(19f));
             if (liveOcc != VRCRainSceneViewPreview.IsEnabled)
                 VRCRainSceneViewPreview.IsEnabled = liveOcc;
+
+            bool showBl = GUILayout.Toggle(
+                VRCRainSceneViewPreview.ShowBlockersInEditor,
+                new GUIContent("空气墙", "在编辑态 Scene 视口显示防雨空气墙半透明线框。"),
+                EditorStyles.miniButtonMid, GUILayout.Height(19f));
+            if (showBl != VRCRainSceneViewPreview.ShowBlockersInEditor)
+                VRCRainSceneViewPreview.ShowBlockersInEditor = showBl;
 
             bool hudOn = GUILayout.Toggle(
                 VRCRainSceneViewPreview.SceneHudEnabled,
@@ -642,6 +665,7 @@ namespace VRCRain.Editor
                     DrawSyncedSurfaceSlider(surfRef, "涟漪强度", "_RippleStrength", 0.0f, 1.0f, "雨滴落入积水产生的涟漪法线凹凸强度。");
                     DrawSyncedSurfaceSlider(surfRef, "涟漪频率", "_RippleSpeed", 0.2f, 2.5f, "积水涟漪向外扩散的速度。");
                     DrawSyncedSurfaceSlider(surfRef, "湿润变暗", "_WetDarkening", 0.2f, 1.0f, "多孔石材/路面浸湿后的反照率压暗系数。");
+                    DrawSyncedSurfaceSlider(surfRef, "叠加压暗", "_OverlayDarkenStrength", 0.0f, 1.0f, "雨水叠加层对原材质的潮湿压暗深度。");
                     DrawSyncedSurfaceSlider(surfRef, "潮湿光滑度", "_WetSmoothness", 0.2f, 0.98f, "无积水但被雨打湿表面的光滑度。");
                     DrawSyncedSurfaceSlider(surfRef, "积水光滑度", "_PuddleSmoothness", 0.5f, 0.99f, "积水区域镜面反射锐度。");
                 }

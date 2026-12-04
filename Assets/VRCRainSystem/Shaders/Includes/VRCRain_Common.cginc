@@ -313,8 +313,11 @@ inline float VRCRain_SampleBuildingRoofNormal(float3 worldPos, float3 worldNorma
         return 1.0;
     }
 
-    float bias     = max(0.05, _UdonVRCRain_OccRange.z);
-    float softness = max(0.05, _UdonVRCRain_OccRange.w);
+    // Only upward-facing rooftops/ramps need full surfaceBias (0.24m) to prevent self-shadowing;
+    // interior walls & ceiling undersides under thin roofs use tight bias so they stay 100% dry!
+    float upWeight = smoothstep(0.15, 0.55, worldNormal.y);
+    float bias     = lerp(0.02, max(0.05, _UdonVRCRain_OccRange.z), upWeight);
+    float softness = lerp(0.10, max(0.05, _UdonVRCRain_OccRange.w), upWeight);
 
     float2 texel = (_UdonVRCRain_OccDepthTex_TexelSize.x > 1e-5)
         ? (_UdonVRCRain_OccDepthTex_TexelSize.xy * 1.15)
@@ -327,6 +330,49 @@ inline float VRCRain_SampleBuildingRoofNormal(float3 worldPos, float3 worldNorma
     float exposed = (e0 + e1 + e2 + e3) * 0.25;
 
     return lerp(1.0, exposed, boundsFade);
+}
+
+// ============================================================================
+// Strict Zero-Penetration Air-Rain Occlusion (for RainStreak & ParallaxRainShells!)
+// Unlike ground/roof surfaces (which need -0.24m bias so rooftops stay wet), falling air rain
+// MUST stop strictly AT/ABOVE roofTopY (+0.09m margin absorbs curved/sloped ceiling quantization),
+// preventing 0.5m rain-streak poke-through under thin roofs, curved ceilings & NoRainBlocker tops!
+// ============================================================================
+inline float VRCRain_SampleAirRainBuildingOnly(float3 worldPos)
+{
+    float invDiam = _UdonVRCRain_OccOrigin.w;
+    if (invDiam <= 1e-5)
+    {
+        return 1.0;
+    }
+
+    float2 uv;
+    uv.x = (worldPos.x - _UdonVRCRain_OccOrigin.x) * invDiam + 0.5;
+    uv.y = (worldPos.z - _UdonVRCRain_OccOrigin.z) * invDiam + 0.5;
+
+    float2 edgeDist = min(uv, 1.0 - uv);
+    float boundsFade = saturate(min(edgeDist.x, edgeDist.y) * 16.0);
+    if (boundsFade <= 0.001)
+    {
+        return 1.0;
+    }
+
+    float validHit = 0.0;
+    float roofTopY = VRCRain_DecodeOccDepthToTopY(uv, validHit);
+    if (validHit < 0.5)
+    {
+        return 1.0;
+    }
+
+    // Strictly 0.0 for any air raindrop at or below roofTopY + 0.09m; fades smoothly to 1.0 by +0.21m above ground/roofs.
+    float exposed = saturate((worldPos.y - (roofTopY + 0.09)) / 0.12);
+    return lerp(1.0, exposed, boundsFade);
+}
+
+inline float VRCRain_SampleAirRainExposure(float3 worldPos)
+{
+    float umbExp = VRCRain_SampleUmbrellaExposure(worldPos);
+    return min(umbExp, VRCRain_SampleAirRainBuildingOnly(worldPos));
 }
 
 inline float VRCRain_SampleRoofExposureNormal(float3 worldPos, float3 worldNormal)

@@ -153,6 +153,7 @@ Shader "VRCRain/Particle/GroundSplash"
                 float3 billRight : TEXCOORD5;
                 float3 billUp : TEXCOORD6;
                 UNITY_FOG_COORDS(7)
+                float4 baseProjPos : TEXCOORD8; // Impact anchor screen-pos & eyeZ (rejects mid-air splashes on invisible NoRainBlocker!)
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -219,6 +220,7 @@ Shader "VRCRain/Particle/GroundSplash"
                 float2 outUV = v.texcoord.xy;
                 float3 billRight = float3(1.0, 0.0, 0.0);
                 float3 billUp = float3(0.0, 1.0, 0.0);
+                float4 baseProjPos = float4(0.0, 0.0, -1.0, 1.0);
 
                 if (_SnapMode > 4.5)
                 {
@@ -438,6 +440,10 @@ Shader "VRCRain/Particle/GroundSplash"
                     {
                         // Verify camera-facing horizontal basis for clean vertical billboard
                         float3 basePos = float3(dropWorldXZ.x, surfaceY, dropWorldXZ.y);
+                        float4 baseClip = UnityWorldToClipPos(basePos);
+                        baseProjPos = ComputeScreenPos(baseClip);
+                        baseProjPos.z = -mul(UNITY_MATRIX_V, float4(basePos, 1.0)).z;
+
                         float3 toCam = _WorldSpaceCameraPos - basePos;
                         float3 toCamXZ = float3(toCam.x, 0.0, toCam.z);
                         float xzLen = length(toCamXZ);
@@ -618,6 +624,7 @@ Shader "VRCRain/Particle/GroundSplash"
                 o.rndValidPuddle = float3(rndVal, validMask, puddleMask);
                 o.billRight = billRight;
                 o.billUp = billUp;
+                o.baseProjPos = baseProjPos;
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
             }
@@ -670,10 +677,25 @@ Shader "VRCRain/Particle/GroundSplash"
 
                 if (_UseRoofOcclusion > 0.5 && _SnapMode < 0.5)
                 {
-                    alpha *= VRCRain_SampleRoofExposure(i.worldPos + float3(0.0, 0.12, 0.0));
+                    alpha *= VRCRain_SampleRoofExposure(i.worldPos);
                 }
 
                 #if defined(SOFTPARTICLES_ON)
+                    // Reject floating mid-air splashes snapped onto an invisible NoRainBlocker top face!
+                    // Real solid roofs/floors write into _CameraDepthTexture (baseSceneZ ≈ baseEyeZ); invisible air-walls do NOT!
+                    if (i.baseProjPos.z > 0.05 && i.baseProjPos.w > 0.001)
+                    {
+                        float2 baseUV = i.baseProjPos.xy / i.baseProjPos.w;
+                        if (baseUV.x >= 0.01 && baseUV.x <= 0.99 && baseUV.y >= 0.01 && baseUV.y <= 0.99)
+                        {
+                            float baseSceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.baseProjPos)));
+                            if ((baseSceneZ - i.baseProjPos.z) > 0.55)
+                            {
+                                discard;
+                            }
+                        }
+                    }
+
                     float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.projPos)));
                     alpha *= saturate(_SoftParticleFade * (sceneZ - i.projPos.z));
                 #endif

@@ -1,0 +1,87 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCRain_WetOverlay
+  m_Shader: {fileID: 4800000, guid: 319406975456c0c44a407502ce6a94d2, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords:
+  - _VRCRAIN_QUALITY_HIGH
+  m_InvalidKeywords:
+  - _ENABLEWALLDRIPS_ON
+  - _USEROOFOCCLUSION_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _FlowMotionArray:
+        m_Texture: {fileID: 18700000, guid: b85d7ca48779cf04fb3fbaf02e0e24ef, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FlowRainArray:
+        m_Texture: {fileID: 18700000, guid: c32cb2a1afedca040be67ad0f7ce5285, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PuddleMaskTex:
+        m_Texture: {fileID: 2800000, guid: 48819a176b58448479f4398fc3c335da, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PuddleWindNormal:
+        m_Texture: {fileID: 2800000, guid: 0af8846fae0477c47bf79870e5b5de10, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Cull: 2
+    - _DripAspect: 1
+    - _DripDensity: 1
+    - _DripScale: 1.25
+    - _DripSlopeStart: 0.08
+    - _DripSpeed: 0.36
+    - _DripStrength: 0.95
+    - _DripTrailDarken: 0.48
+    - _DripTrailGloss: 0.95
+    - _EnableWallDrips: 1
+    - _FallbackPuddle: 0.78
+    - _FallbackRain: 0.78
+    - _FallbackWetness: 0.88
+    - _FlowLayerBias: 0
+    - _FlowMotionScale: 1
+    - _FootRippleStrength: 1
+    - _OverlayDarkenStrength: 0.58
+    - _OverlayMasterOpacity: 1
+    - _OverlayReflectStrength: 1.25
+    - _OverlaySpecularBoost: 1.35
+    - _PuddleCoverage: 0.72
+    - _PuddleScale: 0.095
+    - _PuddleSharpness: 8.5
+    - _PuddleSmoothness: 0.97
+    - _PuddleTintStrength: 0.38
+    - _RippleCrestHighlight: 0.22
+    - _RippleSpeed: 1.1
+    - _RippleStrength: 0.3
+    - _RippleTiling: 2.2
+    - _SlopeCutoff: 0.85
+    - _SlopeFalloff: 0.08
+    - _UseLocalUV: 0
+    - _UseRoofOcclusion: 1
+    - _VRCRAIN_QUALITY: 0
+    - _WetSmoothness: 0.68
+    - _WindRippleSpeed: 0.35
+    - _WindRippleStrength: 0
+    - _WindRippleTiling: 0.85
+    m_Colors:
+    - _PuddleTint: {r: 0.04, g: 0.06, b: 0.09, a: 1}
+  m_BuildTextureStacks: []

@@ -125,7 +125,7 @@ namespace VRCRain.Editor
                 {
                     if (m == null || m.shader == null) continue;
                     string sn = m.shader.name;
-                    if (sn.Contains("ClearUmbrellaCanopy") || sn.Contains("RainWindow") || sn.Contains("RoofEaveDrip") || sn.Contains("UmbrellaRimCurtain"))
+                    if (sn.Contains("ClearUmbrellaCanopy") || sn.Contains("RainWindow") || sn.Contains("RoofEaveDrip") || sn.Contains("UmbrellaRimCurtain") || sn.Contains("WetRainOverlay"))
                     {
                         wrongLayerObjs.Add(r.gameObject);
                         break;
@@ -342,7 +342,7 @@ namespace VRCRain.Editor
             string outPath = EditorUtility.SaveFilePanel(
                 "导出 VRCRainSystem UnityPackage",
                 Directory.GetParent(Application.dataPath)?.FullName ?? Application.dataPath,
-                "VRCRainSystem-v1.3.6-PCVR-Core.unitypackage",
+                "VRCRainSystem-v1.4.0-PCVR-Core.unitypackage",
                 "unitypackage");
             if (string.IsNullOrEmpty(outPath)) return;
 
@@ -376,7 +376,7 @@ namespace VRCRain.Editor
         private readonly VRCRainValidatorDrawer _drawer = new VRCRainValidatorDrawer();
         private Vector2 _scroll;
 
-        [MenuItem("Tools/VRCRain/世界体检与导出", false, 3)]
+        [MenuItem("Tools/VRCRain/世界体检与导出", false, 4)]
         public static void OpenWindow()
         {
             VRCRainControlPanelWindow.OpenTab(VRCRainControlPanelWindow.StudioTab.Validator);
