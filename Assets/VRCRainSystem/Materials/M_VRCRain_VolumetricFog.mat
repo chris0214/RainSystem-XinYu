@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCRain_VolumetricFog
+  m_Shader: {fileID: 4800000, guid: cada42e61fe5fe1458d2f9e77d83ea62, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _USEROOFOCCLUSION_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _FogVolume3D:
+        m_Texture: {fileID: 11700000, guid: 22575606bb8bc0f43854ad2b8652cde1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BaseHeight: 0
+    - _DriftSpeed: 0.44
+    - _FallbackRain: 1
+    - _FogDensity: 0.068
+    - _HeightFalloff: 0.032
+    - _IndoorSuppress: 0.88
+    - _MaxDistance: 125
+    - _MaxOpacity: 0.94
+    - _MieAnisotropy: 0.56
+    - _MieStrength: 0.92
+    - _NoiseContrast: 1.48
+    - _NoiseScale: 0.022
+    - _PointLightHaloStrength: 0.26
+    - _RainFallDrift: 0.72
+    - _SquallScale: 0.044
+    - _StartDistance: 2.6
+    - _UseRoofOcclusion: 1
+    m_Colors:
+    - _FogColor: {r: 0.11, g: 0.17, b: 0.26, a: 1}
+    - _HorizonScatterColor: {r: 0.38, g: 0.49, b: 0.64, a: 1}
+  m_BuildTextureStacks: []

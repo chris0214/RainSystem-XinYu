@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCRain_UmbrellaRimCurtain
+  m_Shader: {fileID: 4800000, guid: a3ac4e85f4ce08545b164587cc117882, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _LoopTex:
+        m_Texture: {fileID: 2800000, guid: 56ef8279e254dee4e9a9d382b668eaed, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _TopTex:
+        m_Texture: {fileID: 2800000, guid: 3ca59659eb4f45445b3004d9776695c5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _VolumeNoise3D:
+        m_Texture: {fileID: 11700000, guid: 22575606bb8bc0f43854ad2b8652cde1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AnimFPS: 26
+    - _ArcEdgeDensity: 0.08
+    - _BacklightStrength: 1.05
+    - _CurtainDensity: 0.72
+    - _DropLength: 0.24
+    - _GlimmerIntensity: 0.82
+    - _MaxDrawDistance: 26
+    - _NormalIntensity: 2.05
+    - _ReflectionStrength: 1.55
+    - _RefractionSpread: 0.018
+    - _RibTipBoost: 1.25
+    - _SoftDepthFade: 5
+    - _SpecularStrength: 1.05
+    - _StreamThickness: 0.76
+    - _TileHeightMeters: 0.34
+    - _TiltRunoffBias: 0.72
+    - _UseRoofOcclusion: 1
+    - _WindSwayStrength: 0.042
+    m_Colors:
+    - _TintColor: {r: 0.92, g: 0.97, b: 1, a: 0.72}
+  m_BuildTextureStacks: []

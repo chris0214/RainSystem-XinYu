@@ -1,0 +1,65 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCRain_Streak
+  m_Shader: {fileID: 4800000, guid: bfd0e0b95f85abb47a97d0fa9e3bb100, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _SWAPSTRETCHUV_ON
+  - _USEROOFOCCLUSION_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BokehTex:
+        m_Texture: {fileID: 2800000, guid: b63a43fcf7b46c942a4889b9eb8797a4, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FocusTex:
+        m_Texture: {fileID: 2800000, guid: 58e33e3108ba4244f81c4928ae29acba, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _VolumeNoise3D:
+        m_Texture: {fileID: 11700000, guid: 22575606bb8bc0f43854ad2b8652cde1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BacklightContrast: 1.38
+    - _BacklightDesaturate: 0.14
+    - _BacklightStrength: 1.38
+    - _DisableGrabRefraction: 0
+    - _FakeDoFDistance: 1.25
+    - _FarFadeDistance: 44
+    - _FlipStreakV: 0
+    - _GlimmerIntensity: 1.15
+    - _GlimmerScale: 0.42
+    - _GlimmerSpeed: 1.35
+    - _GustBreakupAmount: 0.36
+    - _GustScale: 0.085
+    - _GustSpeed: 0.65
+    - _HeadCausticBoost: 1.22
+    - _IgnoreUmbrellaShelter: 0
+    - _LightResponse: 1.78
+    - _NearClipFade: 0.92
+    - _RefractionSpread: 0.024
+    - _SoftParticleFade: 1.25
+    - _SwapStretchUV: 1
+    - _UseRoofOcclusion: 1
+    m_Colors:
+    - _TintColor: {r: 0.9, g: 0.95, b: 1, a: 0.86}
+  m_BuildTextureStacks: []

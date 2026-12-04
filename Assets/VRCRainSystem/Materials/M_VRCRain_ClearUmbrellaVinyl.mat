@@ -1,0 +1,132 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCRain_ClearUmbrellaVinyl
+  m_Shader: {fileID: 4800000, guid: 5c3aae7849fd7674a9ec4b0e523bb855, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords:
+  - _BLUR_QUALITY_BALANCED_8TAP
+  - _COORD_MODE_MESHUV
+  - _FLIPBOOK_FRAMEBLEND_ON
+  - _FLOW_OPTICALFLOW_ON
+  - _GLASS_PATTERN_FLATCLEAR
+  - _IMPACT_QUALITY_ULTRA_3LAYER
+  m_InvalidKeywords:
+  - _LINKVRCRAINWEATHER_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: 3055
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _FlowMotionArray:
+        m_Texture: {fileID: 18700000, guid: ee253dbb67a6d124cb09ca8a673be1d9, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FlowRainArray:
+        m_Texture: {fileID: 18700000, guid: 7188868bdf9891f40b5bfc1e7b4860f2, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FrostMask:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _ImpactSplashTex:
+        m_Texture: {fileID: 2800000, guid: 930064301875627499fbc8b18f6fd429, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BLUR_QUALITY: 2
+    - _BlurAnisotropy: 0
+    - _BlurDepthScale: 0.55
+    - _COORD_MODE: 0
+    - _ChromaticAberration: 0.065
+    - _ChromaticToggle: 0
+    - _CornerGrime: 0
+    - _Cull: 0
+    - _DepthGuard: 0
+    - _DistanceRefractScale: 0.766
+    - _DoublePaneOffset: 0
+    - _DropEdgeDarken: 0.26
+    - _DropInnerGlint: 0.72
+    - _DropRimBoost: 0.42
+    - _DropSpecPower: 0.82
+    - _DropSpecular: 1.25
+    - _EdgeFog: 0
+    - _FlipbookEdgeSharpness: 1
+    - _FlipbookFrameBlend: 1
+    - _FlowEatImpact: 0.8
+    - _FlowLayerBias: 0
+    - _FlowMotionScale: 1
+    - _FlowNormalScale: 1.45
+    - _FlowOpticalFlow: 1
+    - _FlowSpeedScale: 1
+    - _FlowStrength: 1.15
+    - _FlowWipeFeather: 0.68
+    - _FogBlur: 0.008
+    - _FresnelBias: 0.05
+    - _FresnelPower: 3.8
+    - _FrostBacklightGlow: 0.65
+    - _FrostBlur: 0
+    - _FrostGrain: 0
+    - _GLASS_PATTERN: 0
+    - _GlassAlpha: 0.045
+    - _GlassEdgePower: 3.2
+    - _GlassPatternAngle: 0
+    - _GlassPatternScale: 1
+    - _GlassPatternStrength: 0
+    - _GlassRoughness: 0.03
+    - _IMPACT_QUALITY: 2
+    - _ImpactCluster: 0.55
+    - _ImpactDensity: 1.18
+    - _ImpactHoldRatio: 0.95
+    - _ImpactRate: 1.15
+    - _ImpactRippleRefract: 1
+    - _ImpactScale: 1
+    - _ImpactSlideChance: 0.56
+    - _ImpactSlideLength: 1.05
+    - _ImpactSplashBoost: 1.2
+    - _ImpactSplashDuration: 0.095
+    - _ImpactStrength: 1.28
+    - _IridescenceScale: 0.35
+    - _IridescenceStrength: 0
+    - _LinkVRCRainWeather: 1
+    - _MaxGrabHDR: 10
+    - _RainAngle: 0
+    - _RainAspect: 1
+    - _RainFadeEnd: 18
+    - _RainFadeStart: 8
+    - _RainFogLink: 0.22
+    - _RainLevel: 7.8
+    - _RainScale: 1
+    - _RainSpeed: 1.05
+    - _ReflectionStrength: 0.68
+    - _Refraction: 0.072
+    - _VRCRainRoofMaskWeight: 1
+    - _WetClearFactor: 0.92
+    - _WindGustSpeed: 1
+    - _WindGustStrength: 0.28
+    - _WipeStrength: 0.95
+    - _WipeWetReflectBoost: 0.48
+    - _ZWrite: 0
+    m_Colors:
+    - _FogTint: {r: 0.9, g: 0.94, b: 0.98, a: 0.07}
+    - _GlassEdgeTint: {r: 0.78, g: 0.86, b: 0.95, a: 0.24}
+    - _GlassTint: {r: 0.95, g: 0.98, b: 1, a: 1}
+  m_BuildTextureStacks: []

@@ -1,0 +1,211 @@
+# VRCRainSystem 使用教程与世界接入指南 (v1.3.4)
+
+本教程带你从零开始，在 5 分钟内把 `VRCRainSystem` 完整接入到任意 **VRChat PCVR 世界（Unity 2022.3 Built-in RP + VRChat Worlds SDK3 + UdonSharp）** 中，并涵盖材质、地形、树叶、屋檐水帘、互动透明伞、天空联动与常见排坑。
+
+---
+
+## 目录
+1. [环境准备与导入](#1-环境准备与导入)
+2. [3 分钟快速跑通全局降雨](#2-3-分钟快速跑通全局降雨)
+3. [用「世界一键体检」避开 90% 的上线坑](#3-用世界一键体检避开-90-的上线坑)
+4. [给地面、斜坡、墙面与建筑加上湿润与积水](#4-给地面斜坡墙面与建筑加上湿润与积水)
+5. [给 Unity 原生 Terrain 地形加上湿润与顺坡流水](#5-给-unity-原生-terrain-地形加上湿润与顺坡流水)
+6. [给树木、花草与灌木加上雨打摇摆效果](#6-给树木花草与灌木加上雨打摇摆效果)
+7. [一键拉线生成屋檐水帘（支持平檐与斜屋檐）](#7-一键拉线生成屋檐水帘支持平檐与斜屋檐)
+8. [放置多人同步可开合透明雨伞](#8-放置多人同步可开合透明雨伞)
+9. [在编辑态直接调参（总控面板与视口实时预览）](#9-在编辑态直接调参总控面板与视口实时预览)
+10. [与 CloudSky / CloudSkyLite / RainWindow 零代码联动](#10-与-cloudsky--cloudskylite--rainwindow-零代码联动)
+11. [做房间天气切换按钮（UdonSharp 公共接口）](#11-做房间天气切换按钮udonsharp-公共接口)
+12. [画质性能三档分级建议](#12-画质性能三档分级建议)
+13. [常见问题与排坑 FAQ](#13-常见问题与排坑-faq)
+
+---
+
+## 1. 环境准备与导入
+
+- **Unity**：`2022.3.22f1`（Built-in Render Pipeline）
+- **VRChat Creator Companion (VCC)**：已安装 `VRChat SDK - Worlds 3.x`（内置 UdonSharp）
+- **导入方式**：
+  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.3.4-PCVR-Core.unitypackage` 全选导入；
+  - **源码仓库**：将仓库中的 `Assets/VRCRainSystem`（连同 `.meta`）复制到工程 `Assets/` 目录。
+- **自动贴图配置**：`VRCRainUmbrellaTexturePostprocessor.cs` 会在导入时自动把 5 层 Flow 2DArray（`T_VRCRain_SlopeFlowArray_2K.png`、`T_VRCRain_UmbrellaFlowArray_2K.png`）、1K 光流运动矢量 2DArray（`T_VRCRain_SlopeMotionArray_1K.png`、`T_VRCRain_UmbrellaMotionArray_1K.png`）与法线贴图配置成正确格式，无需手工改 Import Settings。
+
+---
+
+## 2. 3 分钟快速跑通全局降雨
+
+1. 打开你的世界场景。
+2. 将 `Assets/VRCRainSystem/Prefabs/VRCRainWeatherRig.prefab` 拖入场景根节点（坐标归零 `(0, 0, 0)` 即可）。
+3. 选中 `VRCRainWeatherRig`，在 Inspector 的 **`VRCRainWeatherController`** 中检查：
+   - **`Directional Sky Light`**：把你场景里的主方向光（太阳/月光）拖进来，这样雷暴闪电时会同步柔和照亮场景。
+   - **`Target Rain Intensity`**：`0` = 晴朗，`0.35` = 细雨，`0.78` = 大雨，`1.0` = 暴雨。
+   - **`Use Overhead Occlusion`**：保持勾选（启用屋顶实时防漏雨深度图）。
+   - **`Sync Weather Over Network`**：保持勾选（开启多人按需网络同步）。
+4. 切到 Scene 视图，左下角会出现可折叠的 **`VRCRain` 快捷条**：点一下「暴」和「雨滴」，不用进 Play Mode 就能立刻看到全局下雨、视差雨幕、体积雨雾和屋顶遮挡效果；也可以随时点「VRCRain ▾」折叠或从控制面板隐藏。
+
+> **提示**：如果你希望直接用系统自带的阴雨天空盒，可以把 `Assets/VRCRainSystem/Materials/M_VRCRain_OvercastSkybox.mat` 拖到 `Window -> Rendering -> Lighting -> Environment -> Skybox Material`。如果世界已经有自己的天空盒或 `CloudSky`，直接保留原有天空盒即可。
+
+---
+
+## 3. 用「世界一键体检」避开 90% 的上线坑
+
+打开菜单栏：
+**`Tools -> VRCRain -> 世界体检与导出`**（或在控制面板切到「体检与导出」标签页）
+
+工具会自动扫描当前场景的 5 项关键配置，发现问题直接点按钮一键修复：
+1. **全局雨天主控检查**：缺失时可一键拖入 `VRCRainWeatherRig.prefab`。
+2. **VRChat `_CameraDepthTexture` 深度图光源检查**：
+   - 在 VRChat Built-in 管线下，如果场景**没有任何开启实时阴影的方向光**，相机不会生成深度图，体积雨雾与软边雨幕会变异常。
+   - 若你的世界全靠烘焙光、不想开太阳阴影，点击「**一键创建极低开销 VRChat DepthLight**」，会自动创建一个 `Intensity = 0.001`、仅激活深度图的超轻量方向光。
+3. **透明水帘 / 雨窗 / 透明伞分层保护检查**：
+   - 屋檐水帘与雨天玻璃应放在 **`Layer 1 (TransparentFX)`**；
+   - 互动透明伞应放在 **`Layer 13 (Pickup)`**；
+   - 这样顶视防漏雨深度相机不会扫到透明物体造成误遮挡，透明伞也绝对不会与玩家碰撞体互相推挤。
+4. **透明雨伞多人同步与 4 把遮蔽槽位上限检查**：自动检测是否漏挂 `VRCObjectSync` 或注册超过 4 把。
+5. **天空系统与主光闪电联动检查**：自动识别 `CloudSky` / `CloudSkyLite` 并可一键绑定主方向光（同时自动写回 Udon 代理）。
+
+---
+
+## 4. 给地面、斜坡、墙面与建筑加上湿润与积水
+
+### 方式一：直接使用 5 套 Poly Haven CC0 湿润预设（开箱即用）
+在 `Assets/VRCRainSystem/Presets/PolyHavenCC0/` 内已内置 5 套调校好的 PBR 湿润建筑材质，直接拖到场景地面、广场、道路或外墙上即可：
+- `M_VRCRain_Preset_WetAsphalt.mat` — 湿润柏油马路
+- `M_VRCRain_Preset_WetWoodDeck.mat` — 湿润户外木栈道
+- `M_VRCRain_Preset_WetRedBrick.mat` — 湿润红砖外墙
+- `M_VRCRain_Preset_WetCobblestone.mat` — 湿润欧式石板路
+- `M_VRCRain_Preset_WetMetalPlate.mat` — 湿润拉丝金属板
+
+### 方式二：把你自己的建筑材质升级为雨天湿润材质
+1. 选中你原有的材质，将 Shader 切换为 **`VRCRain/Surface/LitWetSurface`**。
+2. 保留你原来的 `_MainTex`（反照率）和 `_BumpMap`（法线）贴图。
+3. 在材质面板右上角直接点击「**补全雨效贴图**」（或从 `Assets/VRCRainSystem/Textures/` 手动拖入 4 张公共雨效贴图）：
+   - **`Puddle Mask`** → `T_VRCRain_PuddleMask.png`
+   - **`Houdini 5-Layer Flow Texture2DArray`** → `T_VRCRain_SlopeFlowArray_2K.png`
+   - **`Houdini 5-Layer Optical Flow Motion Array (1K)`** → `T_VRCRain_SlopeMotionArray_1K.png`（可选，填入后斜坡/墙面开启光流无重影丝滑插帧；留空会自动安全回退）
+   - **`Puddle Wind Normal`** → `T_VRCRain_PuddleWind_N.png`（默认强度为 0，保持镜面干净水洼）
+4. **效果说明**：
+   - **水平地面**：自动形成镜面级湿润变暗、积水洼、3 层雨滴涟漪以及玩家走过时的脚步踩水波纹。
+   - **12°–90° 任意曲面斜坡、屋顶与墙面**：自动启用内置 5 层 Houdini 顺坡流水，数学保证严格向下流淌（绝不逆流）。
+   - **室内防淋**：保持勾选 **`Use Roof Occlusion`**，有屋顶遮挡的室内地板和内墙自动保持干爽。
+   - **移动物体（如移动平台、车辆、可开关天窗）**：勾选 **`Moving Object Mode (_UseLocalUV)`**，水洼与流水会跟随物体自身坐标移动而不打滑。
+
+---
+
+## 5. 给 Unity 原生 Terrain 地形加上湿润与顺坡流水
+
+1. 选中场景中的 `Terrain` 物体。
+2. 在 `Terrain Settings` → `Basic Terrain` → **`Material`** 槽中，拖入 `Assets/VRCRainSystem/Materials/M_VRCRain_WetTerrain.mat`（Shader 为 `VRCRain/Terrain/LitWetTerrain`）。
+3. 你的 Terrain 原有 4 层 `TerrainLayer`（草地、泥土、碎石、道路）贴图与法线会自动生效，同时获得：
+   - 平缓区域自动积水与镜面反光；
+   - 任意曲率山坡自动启用 5 层 Houdini 顺坡水流（山脊无接缝、绝不逆流）；
+   - 自动响应屋顶建筑防漏雨遮挡。
+
+---
+
+## 6. 给树木、花草与灌木加上雨打摇摆效果
+
+1. 选中你的树叶/草丛材质，将 Shader 切换为 **`VRCRain/Foliage/LitWetFoliage`**（也可以直接参考示例材质 `Assets/VRCRainSystem/Materials/M_VRCRain_DemoWetFoliage.mat`）。
+2. 常用调参：
+   - **`_Cutoff`**：透明镂空阈值（一般 `0.35 ~ 0.50`）。
+   - **`_WindSwayStrength` / `_WindFlutterFreq`**：暴风方向性枝叶摇摆幅度与频率。
+   - **`_RainPatterStrength` / `_RainPatterFreq`**：高雨量时雨滴敲打叶片产生的高频微颤幅度。
+   - **`_WetDarkening` / `_WetSmoothness`**：淋湿后的深绿压暗与镜面湿亮反光。
+   - **`_TranslucencyStrength`**：柔和背光透射与闪电微闪。
+   - **`_UseRoofOcclusion`**：保持勾选——**室外植物淋湿摇摆，搬进屋里的盆栽自动干爽静止**。
+3. **顶点色提示**：如果你的植物模型本身在顶点色 `R` 通道刷了树枝摆动权重（根部 0、叶尖 1），Shader 会自动优先读取；没刷顶点色也会按局部高度自动平滑过渡，根部不会飘移。
+
+---
+
+## 7. 一键拉线生成屋檐水帘（支持平檐与斜屋檐）
+
+你可以直接拖入标准预制体 `Assets/VRCRainSystem/Prefabs/VRCRain_EaveDripStrip.prefab`，或者用内置可视化拉线工具精准贴合任意建筑屋檐：
+
+1. 打开菜单 **`Tools -> VRCRain -> 屋檐拉线工具`**（或在控制面板切到「屋檐拉线」标签页）。
+2. 点击「**在场景中点选 A → B**」：
+   - 在 Scene 视图中鼠标左键依次点击屋檐**起点 A** 和**终点 B**（按 `Esc` 可随时取消）；
+   - 若要给**斜坡屋顶/人字屋檐**拉水帘，勾选「**允许斜屋檐**」；
+   - 若水帘朝里翻了，勾选「**翻转朝向**」。
+3. 工具会自动向下射线检测地面高度，也可以拖动场景中的 A/B 手柄微调位置。
+4. 点击「**生成屋檐水帘**」：自动生成带 6×6 Houdini 连续流态、受风摆动、落地溅水条与散射滴水粒子的独立物体，并自动放进 `Layer 1 (TransparentFX)`。
+
+---
+
+## 8. 放置多人同步可开合透明雨伞
+
+1. 将 `Assets/VRCRainSystem/Prefabs/VRCRain_ClearUmbrella.prefab` 拖入场景合适位置（最多支持 4 把同时激活伞下防淋罩）。
+2. **绑定双向引用（只需 2 步）**：
+   - 选中 `VRCRainWeatherRig` → `VRCRainWeatherController` → 把伞子物体 **`ShelterCenter`** 拖入 **`Umbrella Canopies`** 数组；
+   - 选中透明伞根节点 → `VRCRainUmbrellaController` → 把场景里的 `VRCRainWeatherRig` 拖入 **`Weather Controller`**（用于按实时雨量自动控制伞骨尖端滴水频率，晴天自动停滴）。
+3. **玩家交互体验**：
+   - 靠近即可抓取（已配好 Desktop / VR 通用竖直握持点 `ExactGripPoint` 与 `Layer 13 Pickup` 零撞推触发器，低头看地面绝不会推人滑走）；
+   - 举伞时按 **VR 扳机 / 桌面左键** 即可全房间按需同步**开伞 / 收伞**（三帧 Houdini 机械 BlendShape，滑套随伞骨真实下移，收伞自动关闭滴水与防淋罩）；
+   - 开伞时只会挡住**落下的空中雨丝、3D 溅水与伞正下方的新落雨滴涟漪**，脚下原本淋湿的地面与水洼保持自然湿润不违和。
+
+---
+
+## 9. 在编辑态直接调参（总控面板与视口实时预览）
+
+打开 **`Tools -> VRCRain -> 控制面板`**：
+- 顶部紧凑的「天气预设」「本地画质」「视口预览」条在编辑态和 Play Mode 均可即时生效；
+- 5 组按需折叠的参数区覆盖基础天气、天空联动与闪电、体积雾与雨滴光学、屋檐与伞沿水帘、地面与墙面流水，所有专业说明均收进悬停 Tooltip；
+- 修改完点击底部右下角「**保存材质修改**」即可落盘。
+
+---
+
+## 10. 与 CloudSky / CloudSkyLite / RainWindow 零代码联动
+
+### 联动 `CloudSky` 或 `CloudSkyLite`
+无需复制任何天空脚本代码，只需在 `VRCRainWeatherController`（或总控面板）里设置 **`CloudSky Sync Mode`**：
+- **`0 - Standalone`**：完全由雨天系统独立控制。
+- **`1 - Rain Drives Sky`**：由雨天系统反向驱动 `CloudSky` / `CloudSkyLite` 的降水、云量、风速和 3D 闪电（在 Unity 编辑器退出 Play Mode 时会自动恢复原 `.mat` 数值，不污染 Git 状态）。
+- **`2 - Follow Sky Weather`**：自动读取 `CloudSky` 的 4 幕天气循环或 `CloudSkyLite` 的实时云量与风速，实现“云聚下雨、云散停雨”。
+
+### 配合 `RainWindow` 玻璃雨水系统
+- 如果你的世界同时使用了 `RainWindow` 玻璃材质，只需把玻璃材质上的 `_LinkVRCRainWeather` 保持开启，即可自动同步 `_UdonVRCRain_*` 全局雨量、风向、雷电与屋顶遮挡。
+- 本系统的透明伞材质 `VRCRain/Props/ClearUmbrellaCanopy` 与 `RainWindow` 共享同一个 `GrabPass { "_VRCRainWindowGrab" }`，同屏出现时只抓屏一次，零额外 GrabPass 性能开销。
+
+---
+
+## 11. 做房间天气切换按钮（UdonSharp 公共接口）
+
+你可以直接把 `Assets/VRCRainSystem/Runtime/VRCRainPresetPedestal.cs` 挂到任意按钮物体上（设置 `actionMode = 0..5`），或者在自己的 UdonSharp UI 脚本中调用 `SendCustomEvent` / 直接调用公共方法：
+
+| 脚本 | 公共方法 | 作用 | 是否多人同步 |
+| :--- | :--- | :--- | :---: |
+| `VRCRainWeatherController` | `ApplyPresetClear()` | 切换「晴朗晒干」 | ✅ 全房间同步 |
+| `VRCRainWeatherController` | `ApplyPresetLightRain()` | 切换「绵绵细雨」 | ✅ 全房间同步 |
+| `VRCRainWeatherController` | `ApplyPresetHeavyRain()` | 切换「大雨倾盆」 | ✅ 全房间同步 |
+| `VRCRainWeatherController` | `ApplyPresetStorm()` | 切换「狂风暴雨」 | ✅ 全房间同步 |
+| `VRCRainWeatherController` | `TriggerLightningNow()` | 立刻触发一次多脉冲雷暴闪电 | ✅ 全房间同步 |
+| `VRCRainWeatherController` | `SetWeatherState(rain, wind, tint, backlight)` | 自定义天气状态 | ✅ 全房间同步 |
+| `VRCRainWeatherController` | `ToggleRoofOcclusion()` | 开关屋顶实时防漏雨遮挡 | 本地 |
+| `VRCRainWeatherController` | `CycleQualityTier()` / `SetQualityTier(0\|1\|2)` | 切换本地画质档位 (`0=Ultra, 1=Balanced, 2=VR Lite`) | 本地 |
+| `VRCRainWeatherController` | `SpawnFootstepRipple(Vector3 worldPos)` | 在指定世界坐标生成一个踩水波纹 | 本地 |
+| `VRCRainUmbrellaController` | `ToggleUmbrella()` / `OpenUmbrella()` / `CloseUmbrella()` | 一键开伞 / 收伞 | ✅ 全房间同步 |
+
+---
+
+## 12. 画质性能三档分级建议
+
+画质档位**仅在本地玩家生效**（高配玩家开 Ultra，VR 轻负载玩家开 Balanced / VR Lite，互不干扰）：
+- **`0 - Ultra (极致画质)`**：3 层锁步涟漪与水花、18 步 3D 体积雨雾、透明折射全开、100% 粒子密度。
+- **`1 - Balanced (均衡流畅，推荐默认 PCVR)`**：10 步体积雨雾、跳过次级水花 GrabPass 与第 3 层高频微涟漪、粒子 56%。
+- **`2 - VR Lite (VR 省电)`**：关闭体积雾 Raymarch、保留单层涟漪与轻量化视差雨幕、粒子 28%。
+
+---
+
+## 13. 常见问题与排坑 FAQ
+
+1. **进 VRChat 后体积雨雾或远景雨幕异常/不显示？**
+   - 99% 是因为场景里没有任何开启实时阴影的方向光，导致 `_CameraDepthTexture` 未激活。打开「世界一键体检」点一下「一键创建极低开销 VRChat DepthLight」即可解决。
+2. **室内地板还是湿的，或者屋檐下面被透明物体误遮挡？**
+   - 确认屋顶网格已开启 `MeshRenderer` 且在 `Default` / `Environment` 层（不要把屋顶放在 `Layer 1` 或 `Layer 13`）；
+   - 确认 `VRCRainWeatherRig` 下 `OverheadOcclusionCamera` 覆盖范围（默认随玩家周围 48m 跟随移动，支持多层高大建筑）；
+   - 确认透明玻璃、屋檐水帘都在 **`Layer 1 (TransparentFX)`**，透明伞在 **`Layer 13 (Pickup)`**。
+3. **透明伞拿在手里想微调倾斜角度（例如轻轻搭在肩上）？**
+   - 展开 `VRCRain_ClearUmbrella` 预制体下的 **`ExactGripPoint`**，微调它的局部 X/Z 旋转几度即可（默认 `(0, 90, -90)` 为严格笔直竖立、J 弯柄朝后）。
+4. **为什么地面积水里没有看到明显的环境倒影？**
+   - 请确保你的场景里至少有一个 `Reflection Probe`（建议开启 `Box Projection`）并已烘焙，地面水洼会直接采样反射探针呈现真实倒影。
+5. **导入后贴图看起来像一整张网格而不是动画雨滴？**
+   - 确认 `T_VRCRain_SlopeFlowArray_2K.png` 与 `T_VRCRain_UmbrellaFlowArray_2K.png` 的 Texture Shape 为 `2D Array`（`Columns = 1, Rows = 5`, `sRGB = Off`）。正常导入时 `VRCRainUmbrellaTexturePostprocessor.cs` 会自动设置；若手动改坏过，右键该贴图点 `Reimport` 即可恢复。

@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCRain_RoofDrip
+  m_Shader: {fileID: 4800000, guid: f3d8d987f8443bd4bb34e2fb82b52c42, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _LoopTex:
+        m_Texture: {fileID: 2800000, guid: 56ef8279e254dee4e9a9d382b668eaed, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MainTex:
+        m_Texture: {fileID: 2800000, guid: 200d1f67c47cedb4e8e0f346d22ec7f3, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _TopTex:
+        m_Texture: {fileID: 2800000, guid: 3ca59659eb4f45445b3004d9776695c5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _VolumeNoise3D:
+        m_Texture: {fileID: 11700000, guid: 22575606bb8bc0f43854ad2b8652cde1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AnimFPS: 26
+    - _BacklightStrength: 1.12
+    - _BeadPulseSpeed: 3.1
+    - _CascadePhaseDelay: 0.22
+    - _CurtainDensity: 1.25
+    - _DisableGrabRefraction: 0
+    - _DropChainDensity: 9.5
+    - _FallSpeed: 1.85
+    - _GlimmerIntensity: 0.78
+    - _HorizontalTiling: 1.05
+    - _MaxDrawDistance: 28
+    - _MetallicReflect: 0.26
+    - _NormalIntensity: 2.05
+    - _ReflectionStrength: 1.62
+    - _RefractionSpread: 0.03
+    - _RootPoolBoost: 0.35
+    - _SoftDepthFade: 2.5
+    - _SpecularStrength: 0.95
+    - _StreamThickness: 1.08
+    - _TileHeightMeters: 0.76
+    - _WeatherDensityLink: 0.85
+    - _WindSwayStrength: 0.11
+    m_Colors:
+    - _TintColor: {r: 0.9, g: 0.96, b: 1, a: 0.92}
+  m_BuildTextureStacks: []
