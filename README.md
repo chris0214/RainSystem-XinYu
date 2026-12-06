@@ -11,10 +11,10 @@
 ## 快速安装 (Quick Start)
 
 ### 方式 A：导入 Release `.unitypackage`（推荐）
-1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-XinYu/releases) 下载 `VRCRainSystem-v1.4.0-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**，完整保留所有核心预制体、材质预设与编辑器控制面板）。
+1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-XinYu/releases) 下载 `VRCRainSystem-v1.4.1-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**，完整保留所有核心预制体、材质预设与编辑器控制面板）。
 2. 在你的 VRChat Unity 工程中双击导入（或菜单 `Assets -> Import Package -> Custom Package...`）。
 3. 将 `Assets/VRCRainSystem/Prefabs/VRCRainWeatherRig.prefab` 拖入场景根节点。
-4. 打开菜单 **`Tools -> VRCRain -> 控制面板`**（在「快速接入」标签页可一键放置不限数量的室内防雨空气墙，并为 `lilToon` / `lilPBR` / 自定义 Shader 物体一键叠加雨水层；在「体检与导出」一键补齐深度图光源与分层检查）。
+4. 打开菜单 **`Tools -> VRCRain -> 控制面板`**（在「快速接入」或 Project 右键材质可**一键给选中材质添加湿润效果**、一键为 `lilToon` / `lilPBR` / 自定义 Shader 物体叠加雨水层、并放置不限数量的室内防雨空气墙；在「体检与导出」一键补齐深度图光源与分层检查）。
 
 ##
 ---

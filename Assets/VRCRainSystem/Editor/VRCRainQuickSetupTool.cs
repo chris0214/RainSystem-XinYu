@@ -19,6 +19,15 @@ namespace VRCRain.Editor
         private const string NoRainShaderName = "VRCRain/Utility/NoRainBlocker";
         private const string OverlayShaderName = "VRCRain/Overlay/WetRainOverlay";
         private const string WetSurfaceShaderName = "VRCRain/Surface/LitWetSurface";
+        private const string WetFoliageShaderName = "VRCRain/Foliage/LitWetFoliage";
+        private const string WetTerrainShaderName = "VRCRain/Terrain/LitWetTerrain";
+
+        public enum WetMaterialPreset
+        {
+            GeneralSurface = 0, // Ground + Slope + Wall (puddles + ripples + 5-layer wall flow)
+            WallNoPuddle   = 1, // Pure walls / pillars (_PuddleCoverage = 0, wall flow ON)
+            FoliageCutout  = 2  // Trees / shrubs / leaves (VRCRain/Foliage/LitWetFoliage)
+        }
 
         private const string BlockerMatPath = "Assets/VRCRainSystem/Materials/M_VRCRain_NoRainBlocker.mat";
         private const string BlockerPrefabPath = "Assets/VRCRainSystem/Prefabs/VRCRain_NoRainZone.prefab";
@@ -33,6 +42,7 @@ namespace VRCRain.Editor
         private const string SlopeMvPath    = TexDir + "/T_VRCRain_SlopeMotionArray_1K.png";
 
         private const string OverlaySuffix = "_VRCRainOverlay";
+        private const string RoofBlockerSuffix = "_VRCRainRoofBlocker";
 
         private static readonly GUIContent[] ApplyModeItems =
         {
@@ -40,10 +50,23 @@ namespace VRCRain.Editor
             new GUIContent("转为湿润 PBR（替换 Shader）", "将 Standard / 普通 PBR 材质迁移为内置 VRCRain/Surface/LitWetSurface，零额外 DrawCall 且支持积水压平法线。")
         };
 
+        private static readonly GUIContent[] MaterialPresetItems =
+        {
+            new GUIContent("通用地面/墙面", "水平面自动积水涟漪，斜坡与立面自动 5 层光流流水（VRCRain/Surface/LitWetSurface）。"),
+            new GUIContent("仅墙面/立柱", "关闭水平积水，仅保留潮湿压暗与 5 层墙面流水，适合外墙、柱子与屋檐边。"),
+            new GUIContent("植物/树叶", "转为 VRCRain/Foliage/LitWetFoliage，保留镂空贴图并开启风雨摇摆与雨打微颤。")
+        };
+
         private int _applyMode = 0; // 0 = Overlay, 1 = Convert PBR
         private bool _includeChildren = true;
         private bool _cloneOnConvert = true;
         private Material _overlayMaterial;
+
+        // Material-first 1-click wetness workflow (for Project window .mat selections or drag-and-drop)
+        private Material _manualDropMaterial;
+        private WetMaterialPreset _matPreset = WetMaterialPreset.GeneralSurface;
+        private bool _cloneSelectedMaterials = false;
+
         private string _lastFeedback;
         private VRCRainEditorUI.StatusKind _lastFeedbackKind = VRCRainEditorUI.StatusKind.Ok;
 
@@ -56,9 +79,152 @@ namespace VRCRain.Editor
 
             VRCRainWeatherController ctrl = UnityEngine.Object.FindObjectOfType<VRCRainWeatherController>();
 
-            DrawNoRainSection(ctrl);
+            DrawQuickMaterialWetnessSection();
             EditorGUILayout.Space(2f);
             DrawQuickApplySection();
+            EditorGUILayout.Space(2f);
+            DrawNoRainSection(ctrl);
+
+            if (!string.IsNullOrEmpty(_lastFeedback))
+            {
+                EditorGUILayout.Space(4f);
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField(_lastFeedback, VRCRainEditorUI.GetStatusStyle(_lastFeedbackKind));
+                EditorGUILayout.EndVertical();
+            }
+        }
+
+        // =========================================================================
+        // Section 1: 1-Click Add Wetness to Selected Material(s) (Beginner-Friendly!)
+        // =========================================================================
+        private void DrawQuickMaterialWetnessSection()
+        {
+            if (!VRCRainEditorUI.DrawSectionHeader("QuickMatWet", "一键给选中材质添加湿润效果", true))
+            {
+                return;
+            }
+
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            EditorGUILayout.LabelField(
+                "在 Project 窗口选中材质球（.mat）或文件夹，或直接把材质拖入下方槽位，一键自动切换 Shader、保留原贴图并补全 4 张雨效贴图。",
+                VRCRainEditorUI.WordWrapMiniStyle);
+
+            EditorGUILayout.Space(3f);
+            EditorGUILayout.BeginHorizontal();
+            _manualDropMaterial = (Material)EditorGUILayout.ObjectField(
+                new GUIContent("拖入材质（可选）", "可直接把任意 .mat 材质球拖到这里；留空时自动读取你在 Project 窗口选中的所有材质球或文件夹。"),
+                _manualDropMaterial, typeof(Material), false);
+            if (_manualDropMaterial != null && GUILayout.Button("清空", EditorStyles.miniButton, GUILayout.Width(42f)))
+            {
+                _manualDropMaterial = null;
+            }
+            EditorGUILayout.EndHorizontal();
+
+            List<Material> targetMats = CollectTargetMaterialsForWetness(_manualDropMaterial, out int missingTexCount, out bool hasCustomToon, out int readOnlyCount);
+            List<MeshRenderer> sceneUsers = FindSceneRenderersUsingMaterials(targetMats);
+
+            EditorGUILayout.Space(2f);
+            string matSummary;
+            if (targetMats.Count > 0)
+            {
+                string srcTag = _manualDropMaterial != null ? "指定材质" : "已选材质";
+                matSummary = $"{srcTag}：{targetMats.Count} 个";
+                if (sceneUsers.Count > 0) matSummary += $"（当前场景 {sceneUsers.Count} 个物体正在使用）";
+                if (missingTexCount > 0) matSummary += $"，{missingTexCount} 个缺少雨效贴图";
+            }
+            else
+            {
+                matSummary = "请在 Project 窗口点击 .mat 材质球 / 文件夹，或直接拖入上方槽位（也可右键材质 → VRCRain）";
+            }
+            EditorGUILayout.LabelField(matSummary, VRCRainEditorUI.MiniMutedStyle);
+
+            if (readOnlyCount > 0)
+            {
+                EditorGUILayout.LabelField(
+                    $"提示：其中 {readOnlyCount} 个为模型内嵌/只读材质，执行时将自动克隆为独立湿润材质并替换当前场景引用。",
+                    VRCRainEditorUI.MiniMutedStyle);
+            }
+
+            if (hasCustomToon)
+            {
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.LabelField(
+                    "检测到 lilToon / Poiyomi / 卡通 Shader：直接转换会改为 PBR 湿润；若想保留原画风，请点下方「叠加雨水层」。",
+                    VRCRainEditorUI.GetStatusStyle(VRCRainEditorUI.StatusKind.Warning));
+            }
+
+            EditorGUILayout.Space(3f);
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.PrefixLabel(new GUIContent("湿润类型", "根据材质用途自动设置积水/流水或植物叶片参数。"));
+            int clickedPreset = VRCRainEditorUI.DrawSegmentedButtons((int)_matPreset, MaterialPresetItems, 20f);
+            if (clickedPreset >= 0)
+            {
+                _matPreset = (WetMaterialPreset)clickedPreset;
+            }
+            EditorGUILayout.EndHorizontal();
+
+            _cloneSelectedMaterials = EditorGUILayout.Toggle(
+                new GUIContent("克隆备份（不改原材质）", "开启后会在 Materials/Converted/ 生成新材质并自动替换当前场景引用；关闭则直接原地升级原材质（Ctrl+Z 可撤回）。"),
+                _cloneSelectedMaterials);
+
+            EditorGUILayout.Space(4f);
+            using (new EditorGUI.DisabledScope(targetMats.Count == 0))
+            {
+                string presetTag = _matPreset == WetMaterialPreset.FoliageCutout ? "湿润树叶"
+                                 : (_matPreset == WetMaterialPreset.WallNoPuddle ? "墙面湿润" : "湿润效果");
+                if (GUILayout.Button($"一键添加{presetTag}（{targetMats.Count} 个材质）", GUILayout.Height(26f)))
+                {
+                    int changed = ConvertMaterialAssetsToWet(
+                        targetMats, _matPreset, _cloneSelectedMaterials,
+                        out int repairedCount, out int clonedCount, out int replacedSceneRenderers);
+
+                    if (changed > 0 || repairedCount > 0)
+                    {
+                        List<string> parts = new List<string>();
+                        if (changed > 0) parts.Add($"已升级 {changed} 个材质为{presetTag}");
+                        if (repairedCount > 0) parts.Add($"补全 {repairedCount} 个材质雨效贴图");
+                        if (clonedCount > 0) parts.Add($"克隆 {clonedCount} 份至 Converted");
+                        if (replacedSceneRenderers > 0) parts.Add($"已替换场景 {replacedSceneRenderers} 个物体引用");
+                        SetFeedback(string.Join("，", parts) + "（Ctrl+Z 可撤回）。", VRCRainEditorUI.StatusKind.Ok);
+                    }
+                    else
+                    {
+                        SetFeedback("未找到可升级的材质（可能已是对应湿润材质且贴图完整）。", VRCRainEditorUI.StatusKind.Warning);
+                    }
+                }
+            }
+
+            if (sceneUsers.Count > 0 || missingTexCount > 0)
+            {
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.BeginHorizontal();
+                if (sceneUsers.Count > 0)
+                {
+                    if (GUILayout.Button(
+                        new GUIContent($"为使用此材质的场景物体叠加雨水层 ({sceneUsers.Count})", "不修改原材质，为当前场景里所有用到这些材质的物体自动添加透明雨水叠加层（保留 lilToon / 自定义 Shader）。"),
+                        EditorStyles.miniButton, GUILayout.Height(20f)))
+                    {
+                        int applied = ApplyOverlayToTargets(sceneUsers, _overlayMaterial);
+                        if (applied > 0)
+                        {
+                            SetFeedback($"已为当前场景中使用所选材质的 {applied} 个物体叠加雨水层（保留原 Shader）。", VRCRainEditorUI.StatusKind.Ok);
+                        }
+                    }
+                }
+                if (missingTexCount > 0)
+                {
+                    if (GUILayout.Button(
+                        new GUIContent($"补全雨效贴图 ({missingTexCount})", "为已切换为 VRCRain 的材质自动填齐 4 张公共雨效贴图。"),
+                        EditorStyles.miniButton, GUILayout.Width(104f), GUILayout.Height(20f)))
+                    {
+                        int fixedCount = RepairMissingRainTextures(targetMats);
+                        SetFeedback($"已为 {fixedCount} 个材质补全缺失的雨效贴图。", VRCRainEditorUI.StatusKind.Ok);
+                    }
+                }
+                EditorGUILayout.EndHorizontal();
+            }
+
+            EditorGUILayout.EndVertical();
         }
 
         // =========================================================================
@@ -142,12 +308,68 @@ namespace VRCRain.Editor
             }
             EditorGUILayout.EndHorizontal();
 
+            // Transparent Glass Roof / Single-Sided Ceiling 1:1 Exact-Mesh Blocker
+            VRCRainEditorUI.DrawDivider(5f);
+            VRCRainEditorUI.DrawSubHeader("透明玻璃屋顶 / 单面弧顶一键封顶");
+            EditorGUILayout.LabelField(
+                "透明玻璃（Queue ≥ 3000 / ZWrite Off）默认不写入屋顶深度图会导致室内漏雨；贴合原网格生成隐形防漏层可 1:1 密封任意曲面玻璃顶且完全透光、无阴影。",
+                VRCRainEditorUI.WordWrapMiniStyle);
+
+            List<MeshRenderer> unsealedGlass = FindUnsealedTransparentRoofs();
+            if (unsealedGlass.Count > 0)
+            {
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField(
+                    $"检测到 {unsealedGlass.Count} 个未封顶的透明屋顶（如 {unsealedGlass[0].gameObject.name}）",
+                    VRCRainEditorUI.GetStatusStyle(VRCRainEditorUI.StatusKind.Warning));
+                if (GUILayout.Button("选中", EditorStyles.miniButtonLeft, GUILayout.Width(42f)))
+                {
+                    GameObject[] gos = new GameObject[unsealedGlass.Count];
+                    for (int k = 0; k < unsealedGlass.Count; k++) gos[k] = unsealedGlass[k].gameObject;
+                    Selection.objects = gos;
+                }
+                if (GUILayout.Button("一键封顶", EditorStyles.miniButtonRight, GUILayout.Width(64f)))
+                {
+                    int sealedCount = ApplyGlassRoofBlockerToTargets(unsealedGlass);
+                    SetFeedback($"已为 {sealedCount} 个透明玻璃屋顶生成 1:1 贴合防漏层（完全隐形、无阴影、Ctrl+Z 可撤回）。", VRCRainEditorUI.StatusKind.Ok);
+                }
+                EditorGUILayout.EndHorizontal();
+            }
+
+            List<MeshRenderer> selRoofTargets = CollectSelectedTargetMeshRenderers(_includeChildren, out _, out _, out _);
+            List<GameObject> selRoofBlockers = CollectSelectedRoofBlockers(_includeChildren);
+            EditorGUILayout.Space(3f);
+            EditorGUILayout.BeginHorizontal();
+            using (new EditorGUI.DisabledScope(selRoofTargets.Count == 0))
+            {
+                if (GUILayout.Button(
+                    new GUIContent($"贴合选中屋顶网格防漏 ({selRoofTargets.Count})", "为当前选中的透明玻璃顶、弧顶或单面天花板生成 1:1 同形隐形防雨层，无需手动缩放方块。"),
+                    GUILayout.Height(22f)))
+                {
+                    int sealedCount = ApplyGlassRoofBlockerToTargets(selRoofTargets);
+                    SetFeedback($"已为选中的 {sealedCount} 个屋顶网格生成 1:1 贴合防漏层（Ctrl+Z 可撤回）。", VRCRainEditorUI.StatusKind.Ok);
+                }
+            }
+            using (new EditorGUI.DisabledScope(selRoofBlockers.Count == 0))
+            {
+                if (GUILayout.Button(
+                    new GUIContent($"移除 ({selRoofBlockers.Count})", "移除选中物体下的贴合防漏层子物体。"),
+                    GUILayout.Width(72f), GUILayout.Height(22f)))
+                {
+                    int removed = RemoveOverlays(selRoofBlockers);
+                    VRCRainSceneViewPreview.ForceRefreshNow();
+                    SetFeedback($"已移除 {removed} 个屋顶贴合防漏层。", VRCRainEditorUI.StatusKind.Ok);
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+
             EditorGUILayout.Space(2f);
             if (VRCRainEditorUI.DrawSubFoldout("NoRainTips", "使用说明与异形建筑技巧", false))
             {
                 EditorGUILayout.LabelField(
-                    "1. 与现有屋顶自动遮挡无缝叠加：普通实心屋顶无需额外放置，仅对玻璃顶、单面镂空顶、挑檐或容易飘雨的室内区域补放空气墙。\n" +
-                    "2. 异形房间可直接把任意自定义 Mesh 的材质替换为 M_VRCRain_NoRainBlocker（Layer 保持 Default，关闭碰撞体与 Receive Shadows），即成为异形防雨区。\n" +
+                    "1. 与现有屋顶自动遮挡无缝叠加：普通实心屋顶无需额外放置；透明玻璃顶、天窗、单面镂空顶可直接点上方「一键封顶」或「贴合选中屋顶网格防漏」。\n" +
+                    "2. 任意开放挑檐或容易斜风飘雨的区域，可额外放置方形/圆柱防雨空气墙，数量无上限。\n" +
                     "3. 覆盖范围跟随玩家头顶深度相机（默认 ±22m，可在主控 Occlusion Ortho Size 调整）。",
                     VRCRainEditorUI.WordWrapMiniStyle);
             }
@@ -199,12 +421,6 @@ namespace VRCRain.Editor
             else
             {
                 DrawConvertPbrModePanel(targets, hasCustomToon);
-            }
-
-            if (!string.IsNullOrEmpty(_lastFeedback))
-            {
-                EditorGUILayout.Space(4f);
-                EditorGUILayout.LabelField(_lastFeedback, VRCRainEditorUI.GetStatusStyle(_lastFeedbackKind));
             }
 
             EditorGUILayout.EndVertical();
@@ -354,6 +570,125 @@ namespace VRCRain.Editor
             Debug.Log($"[VRCRain] Applied/updated WetRainOverlay on {applied} mesh(es).");
         }
 
+        [MenuItem("GameObject/VRCRain/透明屋顶防漏雨封顶 (贴合原网格)", false, 13)]
+        public static void MenuSealGlassRoofSelection(MenuCommand menuCommand)
+        {
+            if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(true, out _, out _, out _);
+            if (targets.Count == 0)
+            {
+                EditorUtility.DisplayDialog("VRCRain 透明屋顶防漏封顶", "请先在 Hierarchy 或 Scene 中选中玻璃屋顶或单面天花板网格。", "知道了");
+                return;
+            }
+            int sealedCount = ApplyGlassRoofBlockerToTargets(targets);
+            Debug.Log($"[VRCRain] Sealed {sealedCount} roof mesh(es) with exact-fit NoRainBlocker.");
+        }
+
+        // --- Project Window Right-Click Material Context Menus (Assets/VRCRain/...) ---
+        [MenuItem("Assets/VRCRain/一键添加湿润效果 (原地升级)", false, 2000)]
+        public static void MenuAssetsConvertMaterialsInPlace()
+        {
+            List<Material> mats = CollectTargetMaterialsForWetness(null, out _, out _, out _);
+            if (mats.Count == 0)
+            {
+                EditorUtility.DisplayDialog("VRCRain 材质湿润化", "请先在 Project 窗口选中至少一个材质球（.mat）或包含材质的文件夹。", "知道了");
+                return;
+            }
+            int changed = ConvertMaterialAssetsToWet(mats, WetMaterialPreset.GeneralSurface, false, out int repaired, out int cloned, out int replaced);
+            Debug.Log($"[VRCRain] Material 1-click wetness done: upgraded={changed}, repaired={repaired}, autoCloned={cloned}, sceneSwapped={replaced}.");
+        }
+
+        [MenuItem("Assets/VRCRain/一键添加湿润效果 (原地升级)", true, 2000)]
+        private static bool ValidateAssetsHasMaterials()
+        {
+            return CollectTargetMaterialsForWetness(null, out _, out _, out _).Count > 0;
+        }
+
+        [MenuItem("Assets/VRCRain/克隆为湿润材质 (保护原材质并替换当前场景)", false, 2001)]
+        public static void MenuAssetsConvertMaterialsCloned()
+        {
+            List<Material> mats = CollectTargetMaterialsForWetness(null, out _, out _, out _);
+            if (mats.Count == 0) return;
+            int changed = ConvertMaterialAssetsToWet(mats, WetMaterialPreset.GeneralSurface, true, out int repaired, out int cloned, out int replaced);
+            Debug.Log($"[VRCRain] Material cloned wetness done: upgraded={changed}, repaired={repaired}, cloned={cloned}, sceneSwapped={replaced}.");
+        }
+
+        [MenuItem("Assets/VRCRain/克隆为湿润材质 (保护原材质并替换当前场景)", true, 2001)]
+        private static bool ValidateAssetsHasMaterialsClone() => ValidateAssetsHasMaterials();
+
+        [MenuItem("Assets/VRCRain/为场景中使用此材质的物体叠加雨水层 (保留原 Shader)", false, 2002)]
+        public static void MenuAssetsOverlaySceneUsers()
+        {
+            List<Material> mats = CollectTargetMaterialsForWetness(null, out _, out _, out _);
+            List<MeshRenderer> users = FindSceneRenderersUsingMaterials(mats);
+            if (users.Count == 0)
+            {
+                EditorUtility.DisplayDialog("VRCRain 叠加雨水层", "当前打开的场景中没有找到使用所选材质的 MeshRenderer 物体。", "知道了");
+                return;
+            }
+            Material ovMat = AssetDatabase.LoadAssetAtPath<Material>(DefaultOverlayMatPath);
+            int applied = ApplyOverlayToTargets(users, ovMat);
+            Debug.Log($"[VRCRain] Applied WetRainOverlay to {applied} scene object(s) using selected material(s).");
+        }
+
+        [MenuItem("Assets/VRCRain/为场景中使用此材质的物体叠加雨水层 (保留原 Shader)", true, 2002)]
+        private static bool ValidateAssetsOverlaySceneUsers() => ValidateAssetsHasMaterials();
+
+        [MenuItem("Assets/VRCRain/转为湿润树叶 (LitWetFoliage)", false, 2003)]
+        public static void MenuAssetsConvertFoliage()
+        {
+            List<Material> mats = CollectTargetMaterialsForWetness(null, out _, out _, out _);
+            if (mats.Count == 0) return;
+            int changed = ConvertMaterialAssetsToWet(mats, WetMaterialPreset.FoliageCutout, false, out int repaired, out int cloned, out int replaced);
+            Debug.Log($"[VRCRain] Converted {changed} material(s) to LitWetFoliage (repaired={repaired}, cloned={cloned}, sceneSwapped={replaced}).");
+        }
+
+        [MenuItem("Assets/VRCRain/转为湿润树叶 (LitWetFoliage)", true, 2003)]
+        private static bool ValidateAssetsConvertFoliage() => ValidateAssetsHasMaterials();
+
+        [MenuItem("Assets/VRCRain/补全缺失的雨效贴图", false, 2004)]
+        public static void MenuAssetsRepairRainTextures()
+        {
+            List<Material> mats = CollectTargetMaterialsForWetness(null, out _, out _, out _);
+            int fixedCount = RepairMissingRainTextures(mats);
+            Debug.Log($"[VRCRain] Repaired missing rain textures on {fixedCount} material(s).");
+        }
+
+        [MenuItem("Assets/VRCRain/补全缺失的雨效贴图", true, 2004)]
+        private static bool ValidateAssetsRepairRainTextures()
+        {
+            CollectTargetMaterialsForWetness(null, out int missingTex, out _, out _);
+            return missingTex > 0;
+        }
+
+        // --- Inspector Material Header Context Menus (right-click Material title bar / three-dots icon) ---
+        [MenuItem("CONTEXT/Material/VRCRain: 一键添加湿润效果 (LitWetSurface)", false, 300)]
+        public static void MenuContextMaterialConvertWet(MenuCommand cmd)
+        {
+            Material mat = cmd.context as Material;
+            if (mat == null || IsSystemNonSurfaceVRCRainMaterial(mat)) return;
+            int changed = ConvertMaterialAssetsToWet(new List<Material> { mat }, WetMaterialPreset.GeneralSurface, false, out int repaired, out int cloned, out int replaced);
+            Debug.Log($"[VRCRain] Inspector Material wetness done on '{mat.name}': upgraded={changed}, repaired={repaired}, autoCloned={cloned}, sceneSwapped={replaced}.");
+        }
+
+        [MenuItem("CONTEXT/Material/VRCRain: 转为湿润树叶 (LitWetFoliage)", false, 301)]
+        public static void MenuContextMaterialConvertFoliage(MenuCommand cmd)
+        {
+            Material mat = cmd.context as Material;
+            if (mat == null || IsSystemNonSurfaceVRCRainMaterial(mat)) return;
+            int changed = ConvertMaterialAssetsToWet(new List<Material> { mat }, WetMaterialPreset.FoliageCutout, false, out int repaired, out int cloned, out int replaced);
+            Debug.Log($"[VRCRain] Inspector Material foliage done on '{mat.name}': upgraded={changed}, repaired={repaired}, autoCloned={cloned}, sceneSwapped={replaced}.");
+        }
+
+        [MenuItem("CONTEXT/Material/VRCRain: 补全缺失的雨效贴图", false, 302)]
+        public static void MenuContextMaterialRepairTextures(MenuCommand cmd)
+        {
+            Material mat = cmd.context as Material;
+            if (mat == null) return;
+            int fixedCount = RepairMissingRainTextures(new List<Material> { mat });
+            Debug.Log($"[VRCRain] Inspector Material repair on '{mat.name}': fixed={fixedCount}.");
+        }
+
         private static bool IsDuplicateMultiSelectInvocation(MenuCommand menuCommand)
         {
             // Unity invokes GameObject/* context MenuItems once per selected object; guard so we execute only once!
@@ -483,6 +818,7 @@ namespace VRCRain.Editor
         {
             if (r == null) return true;
             if (r.gameObject.name.EndsWith(OverlaySuffix, StringComparison.Ordinal)) return true;
+            if (r.gameObject.name.EndsWith(RoofBlockerSuffix, StringComparison.Ordinal)) return true;
             Material[] mats = r.sharedMaterials;
             if (mats == null) return false;
             for (int i = 0; i < mats.Length; i++)
@@ -642,6 +978,261 @@ namespace VRCRain.Editor
             return copy;
         }
 
+        private static Material EnsureNoRainBlockerMaterial()
+        {
+            Material blockerMat = AssetDatabase.LoadAssetAtPath<Material>(BlockerMatPath);
+            if (blockerMat != null) return blockerMat;
+            Shader sh = Shader.Find(NoRainShaderName);
+            if (sh == null) return null;
+            blockerMat = new Material(sh);
+            blockerMat.enableInstancing = true;
+            EnsureAssetFolder("Assets/VRCRainSystem/Materials");
+            AssetDatabase.CreateAsset(blockerMat, BlockerMatPath);
+            AssetDatabase.SaveAssets();
+            return blockerMat;
+        }
+
+        private static Transform FindDirectRoofBlockerChild(Transform parent)
+        {
+            if (parent == null) return null;
+            for (int c = 0; c < parent.childCount; c++)
+            {
+                Transform ch = parent.GetChild(c);
+                if (ch == null) continue;
+                if (ch.name.EndsWith(RoofBlockerSuffix, StringComparison.Ordinal)) return ch;
+                Renderer r = ch.GetComponent<Renderer>();
+                if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null
+                    && r.sharedMaterial.shader.name == NoRainShaderName)
+                {
+                    return ch;
+                }
+            }
+            return null;
+        }
+
+        private static List<GameObject> CollectSelectedRoofBlockers(bool includeChildren)
+        {
+            List<GameObject> result = new List<GameObject>();
+            HashSet<GameObject> seen = new HashSet<GameObject>();
+            foreach (GameObject sel in Selection.gameObjects)
+            {
+                if (sel == null || !sel.scene.IsValid()) continue;
+                Transform[] trs = includeChildren
+                    ? sel.GetComponentsInChildren<Transform>(true)
+                    : new[] { sel.transform };
+                for (int i = 0; i < trs.Length; i++)
+                {
+                    GameObject go = trs[i].gameObject;
+                    if (go == null || seen.Contains(go)) continue;
+                    if (go.name.EndsWith(RoofBlockerSuffix, StringComparison.Ordinal))
+                    {
+                        seen.Add(go);
+                        result.Add(go);
+                    }
+                }
+            }
+            return result;
+        }
+
+        private static bool IsLikelyWaterSurfaceName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            return name.IndexOf("water", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("pool", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("pond", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("river", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("ocean", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("puddle", StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("lake", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool HasHorizontalOrSlopedRoofGeometry(MeshRenderer mr, Mesh mesh)
+        {
+            Bounds b = mr.bounds;
+            if (b.size.x < 0.45f || b.size.z < 0.45f || (b.size.x * b.size.z) < 0.55f)
+            {
+                return false;
+            }
+            if (mesh != null && mesh.isReadable)
+            {
+                Vector3[] norms = mesh.normals;
+                if (norms != null && norms.Length > 0)
+                {
+                    int step = Mathf.Max(1, norms.Length / 64);
+                    int slopedHits = 0;
+                    int checkedCount = 0;
+                    for (int i = 0; i < norms.Length; i += step)
+                    {
+                        Vector3 wn = mr.transform.TransformDirection(norms[i]);
+                        float len = wn.magnitude;
+                        if (len > 1e-4f && Mathf.Abs(wn.y / len) >= 0.30f)
+                        {
+                            slopedHits++;
+                        }
+                        checkedCount++;
+                    }
+                    if (checkedCount > 0)
+                    {
+                        return (slopedHits * 100 / checkedCount) >= 15;
+                    }
+                }
+            }
+            // Fallback for non-readable FBX meshes: horizontal/sloped roofs are wider than purely thin vertical panes
+            return b.size.y <= Mathf.Max(b.size.x, b.size.z) * 1.15f;
+        }
+
+        /// <summary>
+        /// Scans the open scene for horizontal or sloped transparent glass roofs/skylights (Queue >= 2501 / RenderType=Transparent)
+        /// that are NOT yet covered by a VRCRain NoRainBlocker — because transparent glass never writes into RT_VRCRain_HeightDepth!
+        /// </summary>
+        public static List<MeshRenderer> FindUnsealedTransparentRoofs()
+        {
+            List<MeshRenderer> result = new List<MeshRenderer>();
+
+            // Pre-collect active NoRainBlocker bounds so already-covered glass roofs are NOT flagged!
+            List<Bounds> existingBlockerBounds = new List<Bounds>();
+            foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>(false))
+            {
+                if (r == null || !r.enabled || r.hideFlags != HideFlags.None) continue;
+                Material m = r.sharedMaterial;
+                if (m != null && m.shader != null && m.shader.name == NoRainShaderName)
+                {
+                    existingBlockerBounds.Add(r.bounds);
+                }
+            }
+
+            foreach (MeshRenderer mr in UnityEngine.Object.FindObjectsOfType<MeshRenderer>(false))
+            {
+                if (mr == null || !mr.enabled || !mr.gameObject.scene.IsValid() || mr.hideFlags != HideFlags.None) continue;
+                if (IsBlockerOrOverlay(mr)) continue;
+                if (mr.GetComponentInParent<VRCRainWeatherController>() != null) continue;
+                if (mr.GetComponentInParent<VRCRainUmbrellaController>() != null) continue;
+                if (IsLikelyWaterSurfaceName(mr.gameObject.name)) continue;
+
+                MeshFilter mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) continue;
+
+                Material[] mats = mr.sharedMaterials;
+                if (mats == null || mats.Length == 0) continue;
+
+                bool hasTransparentMat = false;
+                bool skipMat = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    Material m = mats[i];
+                    if (m == null || m.shader == null) continue;
+                    string sn = m.shader.name;
+                    if (sn.StartsWith("VRCRain/", StringComparison.Ordinal)) { skipMat = true; break; }
+                    if (IsLikelyWaterSurfaceName(m.name) || IsLikelyWaterSurfaceName(sn)) { skipMat = true; break; }
+                    string rt = m.GetTag("RenderType", false, "");
+                    if (m.renderQueue >= 2501 || rt.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        hasTransparentMat = true;
+                    }
+                }
+                if (!hasTransparentMat || skipMat) continue;
+
+                if (!HasHorizontalOrSlopedRoofGeometry(mr, mf.sharedMesh)) continue;
+
+                // Already sealed by a direct roof-blocker child?
+                if (FindDirectRoofBlockerChild(mr.transform) != null) continue;
+
+                // Already covered overhead by an existing NoRainZone box/cylinder?
+                Bounds gb = mr.bounds;
+                bool coveredByZone = false;
+                for (int bIdx = 0; bIdx < existingBlockerBounds.Count; bIdx++)
+                {
+                    Bounds bb = existingBlockerBounds[bIdx];
+                    if (gb.center.x >= bb.min.x - 0.15f && gb.center.x <= bb.max.x + 0.15f &&
+                        gb.center.z >= bb.min.z - 0.15f && gb.center.z <= bb.max.z + 0.15f &&
+                        bb.max.y >= gb.min.y - 0.35f)
+                    {
+                        coveredByZone = true;
+                        break;
+                    }
+                }
+                if (coveredByZone) continue;
+
+                result.Add(mr);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Creates a 1:1 exact-mesh invisible NoRainBlocker child on Layer 0 for transparent glass roofs,
+        /// curved glass domes, skylights, or single-sided ceilings (0 real shadows, 100% transparent sunlight,
+        /// 100% invisible in GameView/VRChat, 0 rain leakage indoors!).
+        /// </summary>
+        public static int ApplyGlassRoofBlockerToTargets(List<MeshRenderer> targets)
+        {
+            Material blockerMat = EnsureNoRainBlockerMaterial();
+            if (blockerMat == null || targets == null || targets.Count == 0) return 0;
+
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Seal Glass Roof with VRCRain NoRainBlocker");
+
+            int count = 0;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                MeshRenderer srcMr = targets[i];
+                if (srcMr == null) continue;
+                MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
+                if (srcMf == null || srcMf.sharedMesh == null) continue;
+
+                string childName = srcMr.gameObject.name + RoofBlockerSuffix;
+                Transform existingTr = FindDirectRoofBlockerChild(srcMr.transform);
+                GameObject blGO;
+                if (existingTr != null)
+                {
+                    blGO = existingTr.gameObject;
+                    Undo.RecordObject(blGO, "Update VRCRain Glass Roof Blocker");
+                    if (!blGO.activeSelf) blGO.SetActive(true);
+                }
+                else
+                {
+                    blGO = new GameObject(childName);
+                    blGO.transform.SetParent(srcMr.transform, false);
+                    blGO.transform.localPosition = Vector3.zero;
+                    blGO.transform.localRotation = Quaternion.identity;
+                    blGO.transform.localScale = Vector3.one;
+                    Undo.RegisterCreatedObjectUndo(blGO, "Create VRCRain Glass Roof Blocker");
+                }
+
+                // Layer 0 (Default): captured by OverheadOcclusionCamera even if parent glass is on Layer 1 (TransparentFX)!
+                blGO.layer = 0;
+                GameObjectUtility.SetStaticEditorFlags(blGO, 0);
+
+                MeshFilter blMf = blGO.GetComponent<MeshFilter>();
+                if (blMf == null) blMf = Undo.AddComponent<MeshFilter>(blGO);
+                Undo.RecordObject(blMf, "Bind Glass Roof Blocker Mesh");
+                blMf.sharedMesh = srcMf.sharedMesh;
+
+                MeshRenderer blMr = blGO.GetComponent<MeshRenderer>();
+                if (blMr == null) blMr = Undo.AddComponent<MeshRenderer>(blGO);
+                Undo.RecordObject(blMr, "Configure Glass Roof Blocker Renderer");
+
+                int subCount = Mathf.Max(1, srcMf.sharedMesh.subMeshCount);
+                Material[] slots = new Material[subCount];
+                for (int s = 0; s < subCount; s++) slots[s] = blockerMat;
+                blMr.sharedMaterials = slots;
+                blMr.shadowCastingMode = ShadowCastingMode.Off; // Zero real sun/moon shadows; sunlight passes right through glass!
+                blMr.receiveShadows = false;
+                blMr.lightProbeUsage = LightProbeUsage.Off;
+                blMr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                blMr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+
+                EditorUtility.SetDirty(blGO);
+                count++;
+            }
+
+            Undo.CollapseUndoOperations(undoGroup);
+            VRCRainSceneViewPreview.ForceRefreshNow();
+            SceneView.RepaintAll();
+            return count;
+        }
+
         private static Transform FindDirectOverlayChild(Transform parent)
         {
             if (parent == null) return null;
@@ -799,69 +1390,11 @@ namespace VRCRain.Editor
 
                     if (!convertedMap.TryGetValue(orig, out Material dst))
                     {
-                        // Extract original PBR properties BEFORE switching shader
-                        Texture albedo = GetFirstTex(orig, "_MainTex", "_BaseMap", "_Albedo");
-                        Vector2 texScale = Vector2.one;
-                        Vector2 texOffset = Vector2.zero;
-                        if (orig.HasProperty("_MainTex"))
-                        {
-                            texScale = orig.GetTextureScale("_MainTex");
-                            texOffset = orig.GetTextureOffset("_MainTex");
-                        }
-                        else if (orig.HasProperty("_BaseMap"))
-                        {
-                            texScale = orig.GetTextureScale("_BaseMap");
-                            texOffset = orig.GetTextureOffset("_BaseMap");
-                        }
-
-                        Color tint = Color.white;
-                        if (orig.HasProperty("_Color")) tint = orig.GetColor("_Color");
-                        else if (orig.HasProperty("_BaseColor")) tint = orig.GetColor("_BaseColor");
-
-                        Texture normalTex = GetFirstTex(orig, "_BumpMap", "_NormalMap");
-                        float bumpScale = orig.HasProperty("_BumpScale") ? orig.GetFloat("_BumpScale") : 1.0f;
-                        float gloss = orig.HasProperty("_Glossiness") ? orig.GetFloat("_Glossiness")
-                                    : (orig.HasProperty("_Smoothness") ? orig.GetFloat("_Smoothness") : 0.25f);
-                        float metallic = orig.HasProperty("_Metallic") ? orig.GetFloat("_Metallic") : 0.0f;
-
-                        // Guard Unity read-only built-in materials (e.g. Default-Material) so we NEVER mutate editor builtins!
-                        string origAssetPath = AssetDatabase.GetAssetPath(orig);
-                        bool forceClone = cloneMaterials
-                            || string.IsNullOrEmpty(origAssetPath)
-                            || origAssetPath.StartsWith("Resources/", StringComparison.OrdinalIgnoreCase)
-                            || origAssetPath.StartsWith("Library/", StringComparison.OrdinalIgnoreCase);
-
-                        if (forceClone)
-                        {
-                            EnsureAssetFolder(ConvertedMatDir);
-                            dst = new Material(wetShader);
-                            string safeName = SanitizeFileName(orig.name);
-                            string outPath = AssetDatabase.GenerateUniqueAssetPath($"{ConvertedMatDir}/{safeName}_VRCRainWet.mat");
-                            AssetDatabase.CreateAsset(dst, outPath);
-                        }
-                        else
-                        {
-                            Undo.RecordObject(orig, "Convert Material to VRCRain LitWetSurface");
-                            orig.shader = wetShader;
-                            dst = orig;
-                        }
-
-                        if (albedo != null) dst.SetTexture("_MainTex", albedo);
-                        dst.SetTextureScale("_MainTex", texScale);
-                        dst.SetTextureOffset("_MainTex", texOffset);
-                        dst.SetColor("_Color", tint);
-                        if (normalTex != null) dst.SetTexture("_BumpMap", normalTex);
-                        dst.SetFloat("_BumpScale", bumpScale);
-                        dst.SetFloat("_Glossiness", Mathf.Clamp01(gloss));
-                        dst.SetFloat("_Metallic", Mathf.Clamp01(metallic));
-                        dst.enableInstancing = true;
-                        BindDefaultRainTextures(dst);
-                        EditorUtility.SetDirty(dst);
-
+                        dst = MigrateSingleMaterialToWet(orig, wetShader, WetMaterialPreset.GeneralSurface, cloneMaterials, out _);
                         convertedMap[orig] = dst;
                     }
 
-                    if (mats[s] != dst)
+                    if (dst != null && mats[s] != dst)
                     {
                         mats[s] = dst;
                         rendererDirty = true;
@@ -878,8 +1411,402 @@ namespace VRCRain.Editor
 
             AssetDatabase.SaveAssets();
             Undo.CollapseUndoOperations(undoGroup);
+            VRCRainSceneViewPreview.ForceRefreshNow();
             SceneView.RepaintAll();
             return convertedMap.Count;
+        }
+
+        // =========================================================================
+        // Material-First 1-Click Wetness Engine (Supports .mat, folders, embedded FBX mats,
+        // Standard / lilToon / lilPBR / Poiyomi / URP / UTS2 property migration + scene swap)
+        // =========================================================================
+        private static bool IsSystemNonSurfaceVRCRainMaterial(Material mat)
+        {
+            if (mat == null || mat.shader == null) return false;
+            string sn = mat.shader.name;
+            if (!sn.StartsWith("VRCRain/", StringComparison.Ordinal)) return false;
+            return sn != WetSurfaceShaderName && sn != WetFoliageShaderName && sn != WetTerrainShaderName;
+        }
+
+        private static bool IsReadOnlyMaterialAsset(Material mat)
+        {
+            if (mat == null) return true;
+            string p = AssetDatabase.GetAssetPath(mat);
+            if (string.IsNullOrEmpty(p)) return true;
+            if (!p.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)) return true;
+            if (AssetDatabase.IsSubAsset(mat)) return true;
+            if (!p.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static bool IsCustomToonShaderName(string sn)
+        {
+            if (string.IsNullOrEmpty(sn)) return false;
+            return sn.IndexOf("lilToon", StringComparison.OrdinalIgnoreCase) >= 0
+                || sn.IndexOf("Poiyomi", StringComparison.OrdinalIgnoreCase) >= 0
+                || sn.IndexOf("Toon", StringComparison.OrdinalIgnoreCase) >= 0
+                || sn.IndexOf("UTS", StringComparison.OrdinalIgnoreCase) >= 0
+                || sn.IndexOf("Unlit", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool HasMissingRainTextures(Material mat)
+        {
+            if (mat == null || mat.shader == null) return false;
+            string sn = mat.shader.name;
+            if (sn != WetSurfaceShaderName && sn != WetTerrainShaderName && sn != OverlayShaderName) return false;
+            if (mat.HasProperty("_PuddleMaskTex") && mat.GetTexture("_PuddleMaskTex") == null) return true;
+            if (mat.HasProperty("_FlowRainArray") && mat.GetTexture("_FlowRainArray") == null) return true;
+            if (mat.HasProperty("_FlowMotionArray") && mat.GetTexture("_FlowMotionArray") == null) return true;
+            return false;
+        }
+
+        private static List<Material> CollectTargetMaterialsForWetness(
+            Material manualDrop, out int missingTexCount, out bool hasCustomToon, out int readOnlyCount)
+        {
+            List<Material> result = new List<Material>();
+            HashSet<Material> seen = new HashSet<Material>();
+            int localMissing = 0;
+            bool localToon = false;
+            int localReadOnly = 0;
+
+            void TryAdd(Material m)
+            {
+                if (m == null || seen.Contains(m)) return;
+                if (IsSystemNonSurfaceVRCRainMaterial(m)) return;
+                seen.Add(m);
+                result.Add(m);
+                if (HasMissingRainTextures(m)) localMissing++;
+                if (m.shader != null && IsCustomToonShaderName(m.shader.name)) localToon = true;
+                if (IsReadOnlyMaterialAsset(m)) localReadOnly++;
+            }
+
+            if (manualDrop != null)
+            {
+                TryAdd(manualDrop);
+                missingTexCount = localMissing;
+                hasCustomToon = localToon;
+                readOnlyCount = localReadOnly;
+                return result;
+            }
+
+            UnityEngine.Object[] objs = Selection.objects;
+            if (objs != null)
+            {
+                for (int i = 0; i < objs.Length; i++)
+                {
+                    UnityEngine.Object o = objs[i];
+                    if (o == null) continue;
+                    if (o is Material m)
+                    {
+                        TryAdd(m);
+                    }
+                    else
+                    {
+                        string path = AssetDatabase.GetAssetPath(o);
+                        if (!string.IsNullOrEmpty(path) && AssetDatabase.IsValidFolder(path))
+                        {
+                            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { path });
+                            for (int g = 0; g < guids.Length; g++)
+                            {
+                                string mp = AssetDatabase.GUIDToAssetPath(guids[g]);
+                                // Avoid bulk-converting core VRCRainSystem materials if user selects Assets/ root
+                                if (mp.StartsWith("Assets/VRCRainSystem/Materials/", StringComparison.OrdinalIgnoreCase)) continue;
+                                TryAdd(AssetDatabase.LoadAssetAtPath<Material>(mp));
+                            }
+                        }
+                    }
+                }
+            }
+
+            missingTexCount = localMissing;
+            hasCustomToon = localToon;
+            readOnlyCount = localReadOnly;
+            return result;
+        }
+
+        private static List<MeshRenderer> FindSceneRenderersUsingMaterials(List<Material> mats)
+        {
+            List<MeshRenderer> users = new List<MeshRenderer>();
+            if (mats == null || mats.Count == 0) return users;
+            HashSet<Material> matSet = new HashSet<Material>(mats);
+            foreach (MeshRenderer mr in UnityEngine.Object.FindObjectsOfType<MeshRenderer>(true))
+            {
+                if (mr == null || !mr.gameObject.scene.IsValid()) continue;
+                if (IsBlockerOrOverlay(mr)) continue;
+                if (mr.GetComponentInParent<VRCRainWeatherController>() != null) continue;
+                MeshFilter mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) continue;
+                Material[] shared = mr.sharedMaterials;
+                if (shared == null) continue;
+                for (int i = 0; i < shared.Length; i++)
+                {
+                    if (shared[i] != null && matSet.Contains(shared[i]))
+                    {
+                        users.Add(mr);
+                        break;
+                    }
+                }
+            }
+            return users;
+        }
+
+        public static int RepairMissingRainTextures(List<Material> materials)
+        {
+            if (materials == null || materials.Count == 0) return 0;
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Repair Missing VRCRain Textures");
+
+            int fixedCount = 0;
+            for (int i = 0; i < materials.Count; i++)
+            {
+                Material m = materials[i];
+                if (!HasMissingRainTextures(m)) continue;
+                Undo.RecordObject(m, "Fill VRCRain Default Textures");
+                BindDefaultRainTextures(m, overwriteExisting: false);
+                m.enableInstancing = true;
+                EditorUtility.SetDirty(m);
+                fixedCount++;
+            }
+
+            if (fixedCount > 0)
+            {
+                AssetDatabase.SaveAssets();
+                Undo.CollapseUndoOperations(undoGroup);
+                VRCRainSceneViewPreview.ForceRefreshNow();
+                SceneView.RepaintAll();
+            }
+            return fixedCount;
+        }
+
+        public static int ConvertMaterialAssetsToWet(
+            List<Material> materials,
+            WetMaterialPreset preset,
+            bool cloneMaterials,
+            out int repairedCount,
+            out int clonedCount,
+            out int replacedSceneRenderers)
+        {
+            repairedCount = 0;
+            clonedCount = 0;
+            replacedSceneRenderers = 0;
+
+            string targetShaderName = (preset == WetMaterialPreset.FoliageCutout) ? WetFoliageShaderName : WetSurfaceShaderName;
+            Shader targetShader = Shader.Find(targetShaderName);
+            if (targetShader == null || materials == null || materials.Count == 0) return 0;
+
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Add VRCRain Wetness to Selected Materials");
+
+            Dictionary<Material, Material> clonedSwapMap = new Dictionary<Material, Material>();
+            Material lastCloned = null;
+            int upgradedCount = 0;
+
+            for (int i = 0; i < materials.Count; i++)
+            {
+                Material orig = materials[i];
+                if (orig == null || IsSystemNonSurfaceVRCRainMaterial(orig)) continue;
+
+                // Never overwrite Terrain shader — only repair its missing rain textures!
+                if (orig.shader != null && orig.shader.name == WetTerrainShaderName)
+                {
+                    if (HasMissingRainTextures(orig))
+                    {
+                        Undo.RecordObject(orig, "Repair VRCRain Terrain Textures");
+                        BindDefaultRainTextures(orig, overwriteExisting: false);
+                        orig.enableInstancing = true;
+                        EditorUtility.SetDirty(orig);
+                        repairedCount++;
+                    }
+                    continue;
+                }
+
+                // Already on target shader: repair missing textures & apply Wall/General puddle preset cleanly without losing tweaks!
+                if (orig.shader != null && orig.shader.name == targetShaderName)
+                {
+                    bool modified = false;
+                    if (HasMissingRainTextures(orig))
+                    {
+                        Undo.RecordObject(orig, "Repair VRCRain Material Textures");
+                        BindDefaultRainTextures(orig, overwriteExisting: false);
+                        orig.enableInstancing = true;
+                        repairedCount++;
+                        modified = true;
+                    }
+                    if (preset == WetMaterialPreset.WallNoPuddle && orig.HasProperty("_PuddleCoverage") && orig.GetFloat("_PuddleCoverage") > 0.001f)
+                    {
+                        Undo.RecordObject(orig, "Set Wall-Only Wet Preset");
+                        orig.SetFloat("_PuddleCoverage", 0.0f);
+                        if (orig.HasProperty("_EnableWallDrips")) orig.SetFloat("_EnableWallDrips", 1.0f);
+                        upgradedCount++;
+                        modified = true;
+                    }
+                    else if (preset == WetMaterialPreset.GeneralSurface && orig.HasProperty("_PuddleCoverage") && orig.GetFloat("_PuddleCoverage") <= 0.001f)
+                    {
+                        Undo.RecordObject(orig, "Set General Wet Preset");
+                        orig.SetFloat("_PuddleCoverage", 0.68f);
+                        upgradedCount++;
+                        modified = true;
+                    }
+                    if (modified) EditorUtility.SetDirty(orig);
+                    continue;
+                }
+
+                Material dst = MigrateSingleMaterialToWet(orig, targetShader, preset, cloneMaterials, out bool didClone);
+                if (dst != null)
+                {
+                    upgradedCount++;
+                    if (didClone)
+                    {
+                        clonedCount++;
+                        lastCloned = dst;
+                        clonedSwapMap[orig] = dst;
+                    }
+                }
+            }
+
+            // If cloned, automatically swap references on MeshRenderers in the currently open scene for instant WYSIWYG feedback!
+            if (clonedSwapMap.Count > 0)
+            {
+                foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>(true))
+                {
+                    if (r == null || !r.gameObject.scene.IsValid()) continue;
+                    Material[] mats = r.sharedMaterials;
+                    if (mats == null || mats.Length == 0) continue;
+                    bool dirty = false;
+                    for (int s = 0; s < mats.Length; s++)
+                    {
+                        if (mats[s] != null && clonedSwapMap.TryGetValue(mats[s], out Material swapped))
+                        {
+                            mats[s] = swapped;
+                            dirty = true;
+                        }
+                    }
+                    if (dirty)
+                    {
+                        Undo.RecordObject(r, "Replace Scene Material with Cloned VRCRain Wet Material");
+                        r.sharedMaterials = mats;
+                        EditorUtility.SetDirty(r);
+                        replacedSceneRenderers++;
+                    }
+                }
+            }
+
+            if (upgradedCount > 0 || repairedCount > 0)
+            {
+                AssetDatabase.SaveAssets();
+                Undo.CollapseUndoOperations(undoGroup);
+                if (lastCloned != null) EditorGUIUtility.PingObject(lastCloned);
+                VRCRainSceneViewPreview.ForceRefreshNow();
+                SceneView.RepaintAll();
+            }
+
+            return upgradedCount;
+        }
+
+        private static Material MigrateSingleMaterialToWet(
+            Material orig,
+            Shader targetShader,
+            WetMaterialPreset preset,
+            bool cloneMaterials,
+            out bool didClone)
+        {
+            didClone = false;
+            if (orig == null || targetShader == null) return null;
+
+            // Extract original PBR/Toon properties BEFORE switching shader
+            Texture albedo = GetFirstTex(orig, "_MainTex", "_BaseMap", "_Albedo", "_Diffuse");
+            Vector2 texScale = Vector2.one;
+            Vector2 texOffset = Vector2.zero;
+            if (orig.HasProperty("_MainTex"))
+            {
+                texScale = orig.GetTextureScale("_MainTex");
+                texOffset = orig.GetTextureOffset("_MainTex");
+            }
+            else if (orig.HasProperty("_BaseMap"))
+            {
+                texScale = orig.GetTextureScale("_BaseMap");
+                texOffset = orig.GetTextureOffset("_BaseMap");
+            }
+
+            Color tint = Color.white;
+            if (orig.HasProperty("_Color")) tint = orig.GetColor("_Color");
+            else if (orig.HasProperty("_BaseColor")) tint = orig.GetColor("_BaseColor");
+            else if (orig.HasProperty("_TintColor")) tint = orig.GetColor("_TintColor");
+
+            Texture normalTex = GetFirstTex(orig, "_BumpMap", "_NormalMap", "_MainNormalMap");
+            float bumpScale = orig.HasProperty("_BumpScale") ? orig.GetFloat("_BumpScale")
+                            : (orig.HasProperty("_NormalScale") ? orig.GetFloat("_NormalScale")
+                            : (orig.HasProperty("_BumpMapScale") ? orig.GetFloat("_BumpMapScale") : 1.0f));
+
+            float gloss = 0.24f;
+            if (orig.HasProperty("_MetallicGlossMap") && orig.GetTexture("_MetallicGlossMap") != null && orig.HasProperty("_GlossMapScale"))
+                gloss = orig.GetFloat("_GlossMapScale");
+            else if (orig.HasProperty("_Glossiness"))
+                gloss = orig.GetFloat("_Glossiness");
+            else if (orig.HasProperty("_Smoothness"))
+                gloss = orig.GetFloat("_Smoothness");
+
+            float metallic = orig.HasProperty("_Metallic") ? orig.GetFloat("_Metallic") : 0.0f;
+            float cutoff = orig.HasProperty("_Cutoff") ? orig.GetFloat("_Cutoff")
+                         : (orig.HasProperty("_AlphaCutoff") ? orig.GetFloat("_AlphaCutoff") : 0.42f);
+
+            // Always clone read-only / embedded FBX / Packages / built-in materials so Unity never errors or wipes edits!
+            bool forceClone = cloneMaterials || IsReadOnlyMaterialAsset(orig);
+
+            Material dst;
+            if (forceClone)
+            {
+                EnsureAssetFolder(ConvertedMatDir);
+                dst = new Material(targetShader);
+                string suffix = preset == WetMaterialPreset.FoliageCutout ? "_VRCRainFoliage.mat" : "_VRCRainWet.mat";
+                string safeName = SanitizeFileName(orig.name);
+                string outPath = AssetDatabase.GenerateUniqueAssetPath($"{ConvertedMatDir}/{safeName}{suffix}");
+                AssetDatabase.CreateAsset(dst, outPath);
+                didClone = true;
+            }
+            else
+            {
+                Undo.RecordObject(orig, "Convert Material to VRCRain Wet");
+                orig.shader = targetShader;
+                dst = orig;
+            }
+
+            if (albedo != null && dst.HasProperty("_MainTex")) dst.SetTexture("_MainTex", albedo);
+            if (dst.HasProperty("_MainTex"))
+            {
+                dst.SetTextureScale("_MainTex", texScale);
+                dst.SetTextureOffset("_MainTex", texOffset);
+            }
+            if (dst.HasProperty("_Color")) dst.SetColor("_Color", tint);
+            if (normalTex != null && dst.HasProperty("_BumpMap")) dst.SetTexture("_BumpMap", normalTex);
+            if (dst.HasProperty("_BumpScale")) dst.SetFloat("_BumpScale", bumpScale);
+            if (dst.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", Mathf.Clamp01(gloss));
+            if (dst.HasProperty("_Metallic")) dst.SetFloat("_Metallic", Mathf.Clamp01(metallic));
+            if (dst.HasProperty("_UseRoofOcclusion")) dst.SetFloat("_UseRoofOcclusion", 1.0f);
+
+            if (preset == WetMaterialPreset.FoliageCutout)
+            {
+                if (dst.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", Mathf.Clamp(cutoff, 0.05f, 0.95f));
+            }
+            else
+            {
+                if (preset == WetMaterialPreset.WallNoPuddle && dst.HasProperty("_PuddleCoverage"))
+                {
+                    dst.SetFloat("_PuddleCoverage", 0.0f);
+                }
+                else if (dst.HasProperty("_PuddleCoverage"))
+                {
+                    dst.SetFloat("_PuddleCoverage", 0.68f);
+                }
+                if (dst.HasProperty("_EnableWallDrips")) dst.SetFloat("_EnableWallDrips", 1.0f);
+                BindDefaultRainTextures(dst, overwriteExisting: true);
+            }
+
+            dst.enableInstancing = true;
+            EditorUtility.SetDirty(dst);
+            return dst;
         }
 
         private static Texture GetFirstTex(Material m, params string[] names)
@@ -895,7 +1822,7 @@ namespace VRCRain.Editor
             return null;
         }
 
-        private static void BindDefaultRainTextures(Material mat)
+        private static void BindDefaultRainTextures(Material mat, bool overwriteExisting = true)
         {
             if (mat == null) return;
             Texture2D puddleMask = AssetDatabase.LoadAssetAtPath<Texture2D>(PuddleMaskPath);
@@ -903,10 +1830,14 @@ namespace VRCRain.Editor
             Texture2DArray flowArr = AssetDatabase.LoadAssetAtPath<Texture2DArray>(SlopeFlowPath);
             Texture2DArray mvArr = AssetDatabase.LoadAssetAtPath<Texture2DArray>(SlopeMvPath);
 
-            if (puddleMask != null && mat.HasProperty("_PuddleMaskTex")) mat.SetTexture("_PuddleMaskTex", puddleMask);
-            if (puddleWind != null && mat.HasProperty("_PuddleWindNormal")) mat.SetTexture("_PuddleWindNormal", puddleWind);
-            if (flowArr != null && mat.HasProperty("_FlowRainArray")) mat.SetTexture("_FlowRainArray", flowArr);
-            if (mvArr != null && mat.HasProperty("_FlowMotionArray")) mat.SetTexture("_FlowMotionArray", mvArr);
+            if (puddleMask != null && mat.HasProperty("_PuddleMaskTex") && (overwriteExisting || mat.GetTexture("_PuddleMaskTex") == null))
+                mat.SetTexture("_PuddleMaskTex", puddleMask);
+            if (puddleWind != null && mat.HasProperty("_PuddleWindNormal") && (overwriteExisting || mat.GetTexture("_PuddleWindNormal") == null))
+                mat.SetTexture("_PuddleWindNormal", puddleWind);
+            if (flowArr != null && mat.HasProperty("_FlowRainArray") && (overwriteExisting || mat.GetTexture("_FlowRainArray") == null))
+                mat.SetTexture("_FlowRainArray", flowArr);
+            if (mvArr != null && mat.HasProperty("_FlowMotionArray") && (overwriteExisting || mat.GetTexture("_FlowMotionArray") == null))
+                mat.SetTexture("_FlowMotionArray", mvArr);
         }
 
         private static void EnsureAssetFolder(string assetPath)

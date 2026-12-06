@@ -239,6 +239,32 @@ namespace VRCRain.Editor
                     }) : null
                 });
             }
+
+            // 6. Transparent Glass Roof / Skylight Occlusion Check
+            List<MeshRenderer> unsealedGlassRoofs = VRCRainQuickSetupDrawer.FindUnsealedTransparentRoofs();
+            if (unsealedGlassRoofs.Count > 0)
+            {
+                _checks.Add(new CheckItem
+                {
+                    Title = "透明玻璃屋顶防漏",
+                    Status = VRCRainEditorUI.StatusKind.Warning,
+                    Detail = $"发现 {unsealedGlassRoofs.Count} 个透明玻璃屋顶（如 {unsealedGlassRoofs[0].gameObject.name}）。透明材质（Queue ≥ 3000 / ZWrite Off）默认不写入屋顶深度图，雨水会穿透进入室内。",
+                    FixButtonLabel = "一键封顶",
+                    FixAction = () =>
+                    {
+                        VRCRainQuickSetupDrawer.ApplyGlassRoofBlockerToTargets(unsealedGlassRoofs);
+                    }
+                });
+            }
+            else
+            {
+                _checks.Add(new CheckItem
+                {
+                    Title = "透明玻璃屋顶防漏",
+                    Status = VRCRainEditorUI.StatusKind.Ok,
+                    Detail = "未发现未封顶的透明玻璃屋顶（或已由贴合防漏层 / 防雨空气墙覆盖）。"
+                });
+            }
         }
 
         public void DrawGUI()
@@ -342,7 +368,7 @@ namespace VRCRain.Editor
             string outPath = EditorUtility.SaveFilePanel(
                 "导出 VRCRainSystem UnityPackage",
                 Directory.GetParent(Application.dataPath)?.FullName ?? Application.dataPath,
-                "VRCRainSystem-v1.4.0-PCVR-Core.unitypackage",
+                "VRCRainSystem-v1.4.1-PCVR-Core.unitypackage",
                 "unitypackage");
             if (string.IsNullOrEmpty(outPath)) return;
 

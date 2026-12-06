@@ -1,4 +1,4 @@
-# VRCRainSystem 使用教程与世界接入指南 (v1.4.0)
+# VRCRainSystem 使用教程与世界接入指南 (v1.4.1)
 
 本教程带你从零开始，在 5 分钟内把 `VRCRainSystem` 完整接入到任意 **VRChat PCVR 世界（Unity 2022.3 Built-in RP + VRChat Worlds SDK3 + UdonSharp）** 中，并涵盖防雨空气墙、一键给任意 Shader（`lilToon`/`lilPBR`/自定义等）加雨水、材质、地形、树叶、屋檐水帘、互动透明伞、天空联动与常见排坑。
 
@@ -26,7 +26,7 @@
 - **Unity**：`2022.3.22f1`（Built-in Render Pipeline）
 - **VRChat Creator Companion (VCC)**：已安装 `VRChat SDK - Worlds 3.x`（内置 UdonSharp）
 - **导入方式**：
-  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.4.0-PCVR-Core.unitypackage` 全选导入；
+  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.4.1-PCVR-Core.unitypackage` 全选导入；
   - **源码仓库**：将仓库中的 `Assets/VRCRainSystem`（连同 `.meta`）复制到工程 `Assets/` 目录。
 - **自动贴图配置**：`VRCRainUmbrellaTexturePostprocessor.cs` 会在导入时自动把 5 层 Flow 2DArray（`T_VRCRain_SlopeFlowArray_2K.png`、`T_VRCRain_UmbrellaFlowArray_2K.png`）、1K 光流运动矢量 2DArray（`T_VRCRain_SlopeMotionArray_1K.png`、`T_VRCRain_UmbrellaMotionArray_1K.png`）与法线贴图配置成正确格式，无需手工改 Import Settings。
 
@@ -63,12 +63,23 @@
    - 这样顶视防漏雨深度相机不会扫到透明物体造成误遮挡，透明伞也绝对不会与玩家碰撞体互相推挤。
 4. **透明雨伞多人同步与 4 把遮蔽槽位上限检查**：自动检测是否漏挂 `VRCObjectSync` 或注册超过 4 把。
 5. **天空系统与主光闪电联动检查**：自动识别 `CloudSky` / `CloudSkyLite` 并可一键绑定主方向光（同时自动写回 Udon 代理）。
+6. **透明玻璃屋顶防漏检查**：自动扫描场景中未封顶的水平/斜向透明玻璃屋顶（因透明材质 `Queue ≥ 3000 / ZWrite Off` 不写入顶视深度图会导致室内漏雨），提供一键 1:1 贴合网格封顶修复（零阴影、完全透光、游戏内 100% 隐形）。
 
 ---
 
 ## 4. 给地面、斜坡、墙面与建筑加上湿润与积水
 
-### 方式一（推荐）：在「快速接入」标签页一键给任意 Shader 添加雨水
+### 方式一（最简单，推荐新手）：一键给选中的材质添加湿润效果
+不用手动切 Shader、也不用自己找 4 张雨效贴图，以下 3 种方式任选一种，点一下就能变湿：
+- **Project 窗口右键材质（支持多选材质或直接选整个文件夹）**：右键 → **`VRCRain`** →
+  - **`一键添加湿润效果 (原地升级)`**：保留原贴图、颜色、UV 缩放、法线、金属度与光滑度，自动切为 `VRCRain/Surface/LitWetSurface` 并填齐 4 张雨效贴图（支持 `Ctrl+Z` 撤回；模型内嵌/只读材质会自动克隆为独立材质并替换当前场景引用）；
+  - **`克隆为湿润材质 (保护原材质并替换当前场景)`**：不改原 `.mat`，自动在 `Materials/Converted/` 克隆一份湿润材质并把当前场景中用到它的物体立刻切换过去；
+  - **`为场景中使用此材质的物体叠加雨水层 (保留原 Shader)`**：适合 `lilToon` / `lilPBR` / `Poiyomi` 等材质，自动找出场景里所有用到它的物体叠加透明雨水层；
+  - **`转为湿润树叶 (LitWetFoliage)`** / **`补全缺失的雨效贴图`**。
+- **Inspector 材质球右上角 `⋮` 菜单**：任意物体检视面板展开材质球，右键材质标题栏 → **`VRCRain: 一键添加湿润效果 (LitWetSurface)`**。
+- **控制面板「快速接入」页顶部**：选中 `.mat` / 文件夹或直接把材质球拖进槽位，可选「通用地面/墙面」「仅墙面/立柱（无积水）」「植物/树叶」三档，一键应用。
+
+### 方式二：按场景物体批量一键添加雨水（双模式）
 打开 **`Tools -> VRCRain -> 快速接入与防雨区`**（或控制面板的 **`快速接入`** 标签页），在场景中选中地面、墙面或整栋建筑（支持勾选「包含选中物体的子物体」），提供两种模式：
 1. **叠加雨水层（保留原 Shader，适合 `lilToon` / `lilPBR` / `Poiyomi` / 自定义 Shader）**：
    - 在物体下自动生成共享网格的透明叠加层子物体（`VRCRain/Overlay/WetRainOverlay`，自动置于 `Layer 1` 且关闭阴影投射），**完全不改动原材质与原 Shader**；
@@ -78,7 +89,7 @@
 2. **转为湿润 PBR（替换 Shader，适合 `Standard` / 普通 PBR 材质）**：
    - 自动克隆新材质（默认保护原材质不被覆盖），把原有的基础贴图、颜色、UV 缩放偏移、法线、金属度与光滑度迁移至 `VRCRain/Surface/LitWetSurface`，并自动填好 4 张公共雨效贴图，零额外 DrawCall。
 
-### 方式二：直接使用 5 套 Poly Haven CC0 湿润预设（开箱即用）
+### 方式三：直接使用 5 套 Poly Haven CC0 湿润预设（开箱即用）
 在 `Assets/VRCRainSystem/Presets/PolyHavenCC0/` 内已内置 5 套调校好的 PBR 湿润建筑材质，直接拖到场景地面、广场、道路或外墙上即可：
 - `M_VRCRain_Preset_WetAsphalt.mat` — 湿润柏油马路
 - `M_VRCRain_Preset_WetWoodDeck.mat` — 湿润户外木栈道
@@ -86,7 +97,7 @@
 - `M_VRCRain_Preset_WetCobblestone.mat` — 湿润欧式石板路
 - `M_VRCRain_Preset_WetMetalPlate.mat` — 湿润拉丝金属板
 
-### 方式三：手动把建筑材质切为 `VRCRain/Surface/LitWetSurface`
+### 方式四：手动把建筑材质切为 `VRCRain/Surface/LitWetSurface`
 1. 选中你原有的材质，将 Shader 切换为 **`VRCRain/Surface/LitWetSurface`**。
 2. 保留你原来的 `_MainTex`（反照率）和 `_BumpMap`（法线）贴图。
 3. 在材质面板右上角直接点击「**补全雨效贴图**」（或从 `Assets/VRCRainSystem/Textures/` 手动拖入 4 张公共雨效贴图）：
@@ -100,15 +111,18 @@
    - **室内防淋**：保持勾选 **`Use Roof Occlusion`**，有屋顶或防雨空气墙遮挡的室内地板和内墙自动保持干爽。
    - **移动物体（如移动平台、车辆、可开关天窗）**：勾选 **`Moving Object Mode (_UseLocalUV)`**，水洼与流水会跟随物体自身坐标移动而不打滑。
 
-### 室内防雨区：不限数量的「防雨空气墙」
-现有系统已自动用顶视深度相机扫描场景里所有实心屋顶防漏雨；但如果你的地图里有**玻璃采光顶、单面透明屋檐、悬空廊道、或斜风飘雨容易漏进的室内房间**，可以直接放置**防雨空气墙**：
-1. 打开 **`Tools -> VRCRain -> 快速接入与防雨区`**（或在 Hierarchy 右键 → **`VRCRain -> 防雨空气墙 (No-Rain Box)` / `圆柱防雨区`**），也可直接拖入 `Prefabs/VRCRain_NoRainZone.prefab`。
-2. 如果你先选中了房间/天花板再点按钮，空气墙会自动按选中物体的包围盒尺寸包裹生成；之后可像普通空气墙一样**任意数量、任意缩放、任意旋转**摆放。
+### 室内防雨区：透明玻璃屋顶一键封顶 + 不限数量「防雨空气墙」
+现有系统已自动用顶视深度相机扫描场景里所有实心屋顶防漏雨；但如果你的地图里有**透明玻璃屋顶/采光天窗（透明材质 `Queue ≥ 3000 / ZWrite Off` 默认不写入深度图）、单面镂空弧顶、或斜风飘雨的室内房间**，有两种零门槛方式一键解决：
+1. **透明玻璃屋顶 / 单面弧顶一键 1:1 贴合封顶（推荐，无需手动拉方块）**：
+   - 打开控制面板「**快速接入**」或「**体检与导出**」，会自动检测场景里未封顶的透明玻璃屋顶，点 **「一键封顶」** 即可；
+   - 也可在场景选中任意曲面玻璃顶、天窗或单面天花板，点「**贴合选中屋顶网格防漏**」（或 Hierarchy 右键 → **`VRCRain -> 透明屋顶防漏雨封顶 (贴合原网格)`**），系统会自动生成与原屋顶 1:1 完全同形的隐形防漏子网格（`Layer 0`、`Cull Off`），完全保留玻璃透光与零日光阴影，彻底阻断室内漏雨。
+2. **方形 / 圆柱防雨空气墙（不限数量）**：
+   - 打开 **`Tools -> VRCRain -> 快速接入与防雨区`**（或在 Hierarchy 右键 → **`VRCRain -> 防雨空气墙 (No-Rain Box)` / `圆柱防雨区`**），也可直接拖入 `Prefabs/VRCRain_NoRainZone.prefab`。
+   - 先选中房间再点按钮会自动按包围盒包裹生成，支持任意数量、任意缩放旋转。
 3. **特性**：
    - **无数量上限**：10 个、100 个甚至更复杂的建筑群都能同时生效，零额外 Shader 循环；
    - **编辑态可视、游戏内完全隐形**：仅在 Unity Edit-Mode Scene 视图中显示淡青色线框（可在控制面板顶部「空气墙」按钮一键开关），进入 Play Mode / VRChat / 镜子后 100% 隐形；
-   - **零副作用**：无碰撞体、不投射任何日光/灯光阴影、不参与烘焙光照、不污染 `_CameraDepthTexture`，也不需要任何自定义运行时脚本（100% VRChat SDK 安全）；
-   - **异形建筑**：把任意自定义 Mesh 的材质设为 `Materials/M_VRCRain_NoRainBlocker.mat`（保持 `Layer 0`、关闭碰撞体与阴影），即成为任意形状的防雨区。
+   - **零副作用**：无碰撞体、不投射任何日光/灯光阴影、不参与烘焙光照、不污染 `_CameraDepthTexture`，也不需要任何自定义运行时脚本（100% VRChat SDK 安全）。
 
 ---
 
