@@ -341,9 +341,10 @@ Shader "VRCRain/Atmosphere/VolumetricRainFog"
 
                     float sigma = (upperSigma + groundSigma) * weatherFactor * roofMod;
 
-                    // 4. Local Scene Illumination (VRC Light Volumes 3D baked radiance + VRCLV lights + Unity Light Probes + vertex halos!)
+                    // 4. Spatial Local Scene Illumination (VRC Light Volumes 3D baked voxel radiance + VRCLV dynamic lights + vertex halos!)
+                    // Uses spatial-only VRCLV sampler so non-VRCLV worlds NEVER bleed a single room probe or stale DX12 SH across the 240m sky!
                     float hTint = saturate(1.0 - relH / 26.0);
-                    float3 localIrr = VRCRain_SampleLocalSceneRadiance(sp);
+                    float3 localIrr = VRCRain_SampleSpatialVolumeRadianceOnly(sp);
                     float3 localTint = (localIrr / (1.0 + localIrr * 0.48)) * (_LocalLightTintStrength * (0.48 + 0.52 * groundProfile));
                     float3 vrclvDyn = VRCRain_EvalVRCLV_DynamicLights(sp, -rayDir, 0.50, 6u);
                     float3 vtxLamp = VRCRain_EvalFogPointHalos(sp, rayDir);

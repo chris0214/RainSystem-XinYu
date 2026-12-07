@@ -393,6 +393,8 @@ namespace VRCRain
                 occlusionDepthCamera.targetTexture = occlusionDepthTexture;
             }
             occlusionDepthCamera.aspect = 1.0f;
+            // Always exclude TransparentFX(1) & Water(4) at runtime so water/glass GrabPass shaders never block rain or fail depth RT creation
+            occlusionDepthCamera.cullingMask &= ~((1 << 1) | (1 << 4));
             occlusionDepthCamera.enabled = false;
             _cameraRenderedThisFrame = false;
         }

@@ -305,7 +305,7 @@ namespace VRCRain.Editor
         {
             EditorGUILayout.BeginHorizontal(HeaderStyle);
             GUILayout.Label("VRCRain", EditorStyles.boldLabel);
-            GUILayout.Label("v1.5.0", VRCRainEditorUI.MiniMutedStyle);
+            GUILayout.Label("v1.5.1", VRCRainEditorUI.MiniMutedStyle);
             GUILayout.FlexibleSpace();
 
             if (ctrl != null)
@@ -621,7 +621,7 @@ namespace VRCRain.Editor
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_GroundMistNoiseScale", "贴地雾噪波尺度", 0.02f, 0.25f, "顺风薄雾带的宽窄尺度（越小雾带越宽广柔和，越大顺风波纹越细密）。", 0.005f, 2.0f);
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_GroundMistContrast", "贴地雾形态对比", 0.0f, 1.0f, "0 = 极度均匀的写实雨雾底罩；0.25~0.40 = 自然顺风薄雾浪（推荐）；高于 0.8 可调出偏风格化的流动雾带。", 0f, 2.0f);
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_PointLightHaloStrength", "路灯光晕", 0.0f, 4.0f, "实时点光源/聚光灯与 VRCLV 灯光在雨雾中的丁达尔光晕（右侧可手填极值）。", 0f, 25f);
-                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_LocalLightTintStrength", "局部光染色", 0.0f, 2.5f, "VRC Light Volumes 烘焙光场或光探针对雨雾的局部冷暖染色强度。", 0f, 15f);
+                    VRCRainEditorUI.DrawMatSlider(_matVolFog, "_LocalLightTintStrength", "局部光染色", 0.0f, 2.5f, "VRC Light Volumes (VRCLV) 3D 烘焙体素光场对雨雾的局部冷暖染色强度（未安装 VRCLV 时自动零干扰，避免单点光探针串色闪烁）。", 0f, 15f);
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_StartDistance", "远雾起距 (m)", 0.0f, 25.0f, "高空远景雾保持清晰的起始距离。", 0f, 150f);
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_MaxOpacity", "最大遮蔽", 0.0f, 1.0f, "远景雾气最高不透明度上限。", 0f, 1f);
                     VRCRainEditorUI.DrawMatSlider(_matVolFog, "_NoiseContrast", "层次对比", 0.2f, 2.5f, "3D 翻涌雨雾的明暗体积感。", 0f, 8f);

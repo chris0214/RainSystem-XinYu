@@ -50,6 +50,8 @@ namespace VRCRain.Editor
         private static int _editorFootIdx;
 
         private static Camera _hiddenPreviewCam;
+        private static Shader _occDepthOnlyShader;
+        private static Texture3D _fallbackBlack3D;
 
         // Hidden transient SceneView falling raindrop preview rig (follows SceneView camera upwind!)
         private static GameObject _previewRainRoot;
@@ -369,6 +371,32 @@ namespace VRCRain.Editor
             Shader.SetGlobalFloat("_UdonVRCRain_ShowBlockersInEditor", 0.0f);
             DestroyPreviewCamera();
             DestroyPreviewRain();
+            if (_fallbackBlack3D != null)
+            {
+                Object.DestroyImmediate(_fallbackBlack3D);
+                _fallbackBlack3D = null;
+            }
+        }
+
+        private static void EnsureSafeVRCLVFallbackTexture()
+        {
+            // Prevent D3D12 unbound Texture3D descriptor hazards when VRC Light Volumes is not installed.
+            // Never overrides a real VRCLV atlas if _UdonLightVolumeEnabled > 0.5 or texture is already bound!
+            if (Shader.GetGlobalFloat("_UdonLightVolumeEnabled") > 0.5f) return;
+            if (Shader.GetGlobalTexture("_UdonLightVolume") != null) return;
+            if (_fallbackBlack3D == null)
+            {
+                _fallbackBlack3D = new Texture3D(1, 1, 1, TextureFormat.RGBA32, false)
+                {
+                    name = "__VRCRain_FallbackBlack3D",
+                    hideFlags = HideFlags.HideAndDontSave,
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Point
+                };
+                _fallbackBlack3D.SetPixels32(new[] { new Color32(0, 0, 0, 0) });
+                _fallbackBlack3D.Apply(false, true);
+            }
+            Shader.SetGlobalTexture("_UdonLightVolume", _fallbackBlack3D);
         }
 
         private static void DestroyPreviewCamera()
@@ -787,6 +815,7 @@ namespace VRCRain.Editor
             float wet = rain > 0.02f ? Mathf.Clamp01(rain * 1.15f) : 0f;
             float puddle = rain > 0.02f ? Mathf.Clamp01(rain * 0.95f) : 0f;
 
+            EnsureSafeVRCLVFallbackTexture();
             Shader.SetGlobalVector("_UdonVRCRain_Params", new Vector4(rain, wet, puddle, 1.0f));
             Shader.SetGlobalVector("_UdonVRCRain_Wind", new Vector4(w.x, w.y, w.z, w.magnitude));
             Color tint = ctrl.targetSkyAmbientTint;
@@ -826,12 +855,26 @@ namespace VRCRain.Editor
                 pCam.orthographicSize = ctrl.occlusionOrthoSize;
                 pCam.nearClipPlane = srcCam.nearClipPlane;
                 pCam.farClipPlane = srcCam.farClipPlane;
-                pCam.cullingMask = srcCam.cullingMask;
+                // Always exclude Layer 4 (Water) in addition to srcCam mask so lake/pool GrabPass shaders never block rain
+                pCam.cullingMask = srcCam.cullingMask & ~(1 << 4);
                 pCam.targetTexture = occRT;
                 pCam.aspect = 1.0f;
                 pCam.transform.position = snappedOrigin;
                 pCam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-                pCam.Render();
+                if (_occDepthOnlyShader == null)
+                {
+                    _occDepthOnlyShader = Shader.Find("Hidden/VRCRain/OccDepthOnly");
+                }
+                if (_occDepthOnlyShader != null)
+                {
+                    // Pure depth-only replacement pass: skips ALL Transparent & GrabPass shaders (Steamwater / Mochie / lilToon refraction),
+                    // preventing RenderTexture.Create failed & DX12 0x887A0001 Device Removed crashes while running ~5x faster!
+                    pCam.RenderWithShader(_occDepthOnlyShader, "RenderType");
+                }
+                else
+                {
+                    pCam.Render();
+                }
                 pCam.targetTexture = null;
 
                 Shader.SetGlobalTexture("_UdonVRCRain_OccDepthTex", occRT);

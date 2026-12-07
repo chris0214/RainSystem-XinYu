@@ -2,8 +2,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UdonSharpEditor;
 using VRC.SDK3.Components;
 
@@ -25,9 +27,33 @@ namespace VRCRain.Editor
         }
 
         private readonly List<CheckItem> _checks = new List<CheckItem>();
+        private static readonly Dictionary<Shader, bool> ShaderGrabPassCache = new Dictionary<Shader, bool>();
         private bool _includeRainWindowInExport = false;
         private bool _includeDemoSceneInExport = false;
         private bool _hasScanned = false;
+
+        private static bool ShaderUsesGrabPass(Shader sh)
+        {
+            if (sh == null) return false;
+            if (ShaderGrabPassCache.TryGetValue(sh, out bool cached)) return cached;
+
+            bool hasGrab = false;
+            try
+            {
+                string path = AssetDatabase.GetAssetPath(sh);
+                if (!string.IsNullOrEmpty(path) && path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+                {
+                    string src = File.ReadAllText(path);
+                    hasGrab = Regex.IsMatch(src, @"\bGrabPass\b");
+                }
+            }
+            catch
+            {
+                hasGrab = false;
+            }
+            ShaderGrabPassCache[sh] = hasGrab;
+            return hasGrab;
+        }
 
         public void RunScan()
         {
@@ -270,6 +296,90 @@ namespace VRCRain.Editor
                     Detail = "未发现未封顶的透明玻璃屋顶（或已由贴合防漏层 / 防雨空气墙覆盖）。"
                 });
             }
+
+            // 7. Third-Party GrabPass (Water / Glass / Refraction) & DX12 Occlusion Camera Safety
+            Camera occCam = ctrl != null ? ctrl.occlusionDepthCamera : null;
+            int occMask = occCam != null ? occCam.cullingMask : ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 13) | (1 << 14));
+            bool occIncludesWater = occCam != null && (occCam.cullingMask & (1 << 4)) != 0;
+            List<GameObject> grabConflictObjs = new List<GameObject>();
+            foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+            {
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                int ly = r.gameObject.layer;
+                if ((occMask & (1 << ly)) == 0) continue;
+                Material[] mats = r.sharedMaterials;
+                if (mats == null) continue;
+                foreach (Material m in mats)
+                {
+                    if (m == null || m.shader == null) continue;
+                    string sn = m.shader.name;
+                    if (sn.StartsWith("VRCRain/", StringComparison.OrdinalIgnoreCase) || sn.Contains("RainWindow")) continue;
+                    if (ShaderUsesGrabPass(m.shader))
+                    {
+                        grabConflictObjs.Add(r.gameObject);
+                        break;
+                    }
+                }
+            }
+
+            bool isDX12 = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12;
+            if (occIncludesWater || grabConflictObjs.Count > 0)
+            {
+                string detail;
+                if (grabConflictObjs.Count > 0)
+                {
+                    detail = $"检测到 {grabConflictObjs.Count} 个第三方 GrabPass 抓屏材质物体（如 {grabConflictObjs[0].name}）处于防漏雨相机可见层"
+                           + (occIncludesWater ? "，且旧版防漏雨相机尚未排除 Water 层" : "")
+                           + "。编辑态已自动通过纯深度替换避免报错，但 Play Mode / VRChat 运行态（尤其是 DX12）可能报 RenderTexture.Create failed 或闪退，建议一键隔离。";
+                }
+                else
+                {
+                    detail = "旧版防漏雨相机尚未排除 Layer 4（Water 水体层），建议一键排除以防湖面/泳池抓屏材质在运行态干扰深度图。";
+                }
+
+                _checks.Add(new CheckItem
+                {
+                    Title = "抓屏水体 / DX12 防护",
+                    Status = VRCRainEditorUI.StatusKind.Warning,
+                    Detail = detail,
+                    FixButtonLabel = "一键隔离",
+                    FixAction = () =>
+                    {
+                        Undo.IncrementCurrentGroup();
+                        int grp = Undo.GetCurrentGroup();
+                        Undo.SetCurrentGroupName("Isolate GrabPass & Water Layer from Occlusion Camera");
+                        if (occCam != null)
+                        {
+                            Undo.RecordObject(occCam, "Exclude Water Layer from OverheadOcclusionCamera");
+                            occCam.cullingMask &= ~((1 << 1) | (1 << 4));
+                            EditorUtility.SetDirty(occCam);
+                        }
+                        foreach (GameObject go in grabConflictObjs)
+                        {
+                            if (go == null) continue;
+                            if (go.layer == 4 || go.layer == 1) continue;
+                            string lowerName = go.name.ToLowerInvariant();
+                            bool looksLikeWater = lowerName.Contains("water") || lowerName.Contains("lake") || lowerName.Contains("pool") || lowerName.Contains("river") || lowerName.Contains("sea") || lowerName.Contains("水") || lowerName.Contains("湖");
+                            Undo.RecordObject(go, "Move GrabPass Object to Safe Layer");
+                            go.layer = looksLikeWater ? 4 : 1;
+                            EditorUtility.SetDirty(go);
+                        }
+                        Undo.CollapseUndoOperations(grp);
+                        VRCRainSceneViewPreview.ForceRefreshNow();
+                    }
+                });
+            }
+            else
+            {
+                _checks.Add(new CheckItem
+                {
+                    Title = "抓屏水体 / DX12 防护",
+                    Status = VRCRainEditorUI.StatusKind.Ok,
+                    Detail = isDX12
+                        ? "当前为 DX12 编辑器：纯深度替换渲染与 Water 层排除均已启用，未发现 GrabPass 冲突（提示：VRChat PCVR 实机运行在 DX11）。"
+                        : "防漏雨相机已排除 Water / TransparentFX 层，未发现第三方 GrabPass 抓屏冲突。"
+                });
+            }
         }
 
         public void DrawGUI()
@@ -373,7 +483,7 @@ namespace VRCRain.Editor
             string outPath = EditorUtility.SaveFilePanel(
                 "导出 VRCRainSystem UnityPackage",
                 Directory.GetParent(Application.dataPath)?.FullName ?? Application.dataPath,
-                "VRCRainSystem-v1.5.0-PCVR-Core.unitypackage",
+                "VRCRainSystem-v1.5.1-PCVR-Core.unitypackage",
                 "unitypackage");
             if (string.IsNullOrEmpty(outPath)) return;
 

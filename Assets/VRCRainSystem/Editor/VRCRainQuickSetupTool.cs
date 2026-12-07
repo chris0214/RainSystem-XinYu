@@ -885,7 +885,7 @@ namespace VRCRain.Editor
                 occCam.farClipPlane = 65f;
                 occCam.clearFlags = CameraClearFlags.SolidColor;
                 occCam.backgroundColor = Color.black;
-                occCam.cullingMask = ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 13) | (1 << 14));
+                occCam.cullingMask = ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18));
                 occCam.stereoTargetEye = StereoTargetEyeMask.None;
                 occCam.allowHDR = false;
                 occCam.allowMSAA = false;
@@ -931,6 +931,7 @@ namespace VRCRain.Editor
             occCam.aspect = 1.0f;
             occCam.depth = -100f;
             occCam.stereoTargetEye = StereoTargetEyeMask.None;
+            occCam.cullingMask &= ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 13) | (1 << 14));
             occCam.enabled = false;
             EditorUtility.SetDirty(occCam);
 
