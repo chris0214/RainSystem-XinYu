@@ -58,14 +58,19 @@ namespace VRCRain.Editor
             }
             else
             {
-                bool occOk = ctrl.occlusionDepthCamera != null && ctrl.occlusionDepthTexture != null;
+                bool occOk = VRCRainQuickSetupDrawer.IsWeatherRigOcclusionHealthy(ctrl, out string occDiag);
                 _checks.Add(new CheckItem
                 {
                     Title = "雨天主控",
-                    Status = occOk ? VRCRainEditorUI.StatusKind.Ok : VRCRainEditorUI.StatusKind.Warning,
+                    Status = occOk ? VRCRainEditorUI.StatusKind.Ok : VRCRainEditorUI.StatusKind.Error,
                     Detail = occOk
                         ? $"已就绪（{ctrl.gameObject.name}），顶视深度相机绑定完整，多人同步：{(ctrl.syncWeatherOverNetwork ? "开" : "关")}。"
-                        : "缺少 OcclusionDepthCamera 或深度贴图引用，屋顶防漏雨将无法工作。"
+                        : occDiag,
+                    FixButtonLabel = occOk ? null : "一键修复",
+                    FixAction = occOk ? (Action)null : (() =>
+                    {
+                        VRCRainQuickSetupDrawer.AutoRepairWeatherRigOcclusion(ctrl);
+                    })
                 });
             }
 
@@ -368,7 +373,7 @@ namespace VRCRain.Editor
             string outPath = EditorUtility.SaveFilePanel(
                 "导出 VRCRainSystem UnityPackage",
                 Directory.GetParent(Application.dataPath)?.FullName ?? Application.dataPath,
-                "VRCRainSystem-v1.4.1-PCVR-Core.unitypackage",
+                "VRCRainSystem-v1.5.0-PCVR-Core.unitypackage",
                 "unitypackage");
             if (string.IsNullOrEmpty(outPath)) return;
 

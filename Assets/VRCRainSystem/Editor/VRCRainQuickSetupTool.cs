@@ -32,10 +32,12 @@ namespace VRCRain.Editor
         private const string BlockerMatPath = "Assets/VRCRainSystem/Materials/M_VRCRain_NoRainBlocker.mat";
         private const string BlockerPrefabPath = "Assets/VRCRainSystem/Prefabs/VRCRain_NoRainZone.prefab";
         private const string DefaultOverlayMatPath = "Assets/VRCRainSystem/Materials/M_VRCRain_WetOverlay.mat";
+        private const string DefaultWetTerrainMatPath = "Assets/VRCRainSystem/Materials/M_VRCRain_WetTerrain.mat";
         private const string CustomOverlayDir = "Assets/VRCRainSystem/Materials/CustomOverlays";
         private const string ConvertedMatDir = "Assets/VRCRainSystem/Materials/Converted";
 
         private const string TexDir = "Assets/VRCRainSystem/Textures";
+        private const string HeightDepthRTPath = TexDir + "/RT_VRCRain_HeightDepth.renderTexture";
         private const string PuddleMaskPath = TexDir + "/T_VRCRain_PuddleMask.png";
         private const string PuddleWindPath = TexDir + "/T_VRCRain_PuddleWind_N.png";
         private const string SlopeFlowPath  = TexDir + "/T_VRCRain_SlopeFlowArray_2K.png";
@@ -392,12 +394,22 @@ namespace VRCRain.Editor
                 new GUIContent("包含选中物体的子物体", "勾选后只需选中整栋建筑或父节点，即可批量为旗下所有网格处理。"),
                 _includeChildren);
 
+            List<Terrain> selectedTerrains = CollectSelectedTerrains(_includeChildren);
+            List<Terrain> unconfiguredSceneTerrains = FindNonWetSceneTerrains();
+            if (selectedTerrains.Count > 0 || unconfiguredSceneTerrains.Count > 0)
+            {
+                DrawTerrainQuickWetnessStrip(selectedTerrains, unconfiguredSceneTerrains);
+                EditorGUILayout.Space(4f);
+            }
+
             List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(_includeChildren, out int existingOverlays, out int skinnedCount, out bool hasCustomToon);
 
             EditorGUILayout.BeginHorizontal();
             string selSummary = targets.Count > 0
                 ? $"已选可用网格：{targets.Count} 个" + (existingOverlays > 0 ? $"（其中 {existingOverlays} 个已有叠加层）" : "")
-                : "请先在 Hierarchy 或 Scene 中选中地面、墙面或建筑物体";
+                : (selectedTerrains.Count > 0
+                    ? $"当前选中了 {selectedTerrains.Count} 个 Unity 地形（请点上方「一键开启地形湿润」，已刷地形贴图将完整保留）"
+                    : "请先在 Hierarchy 或 Scene 中选中地面、墙面、建筑或地形物体");
             EditorGUILayout.LabelField(selSummary, VRCRainEditorUI.MiniMutedStyle);
             EditorGUILayout.EndHorizontal();
 
@@ -423,6 +435,92 @@ namespace VRCRain.Editor
                 DrawConvertPbrModePanel(targets, hasCustomToon);
             }
 
+            EditorGUILayout.EndVertical();
+        }
+
+        private void DrawTerrainQuickWetnessStrip(List<Terrain> selectedTerrains, List<Terrain> unconfiguredSceneTerrains)
+        {
+            List<Terrain> actionTargets = selectedTerrains.Count > 0 ? selectedTerrains : unconfiguredSceneTerrains;
+            int wetCount = 0;
+            int maxLayers = 0;
+            for (int i = 0; i < actionTargets.Count; i++)
+            {
+                Terrain t = actionTargets[i];
+                if (t == null) continue;
+                if (t.materialTemplate != null && t.materialTemplate.shader != null
+                    && t.materialTemplate.shader.name == WetTerrainShaderName)
+                {
+                    wetCount++;
+                }
+                if (t.terrainData != null && t.terrainData.terrainLayers != null)
+                {
+                    maxLayers = Mathf.Max(maxLayers, t.terrainData.terrainLayers.Length);
+                }
+            }
+
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            VRCRainEditorUI.DrawSubHeader("Unity 地形（Terrain）一键湿润");
+            EditorGUILayout.LabelField(
+                "地形刷的是贴图层（Terrain Layers）而非材质球；点击下方按钮会自动将地形整体材质设为 M_VRCRain_WetTerrain，你已刷好的草地/泥土/石子贴图全部原样保留，并立即获得积水、涟漪与顺坡流水。",
+                VRCRainEditorUI.WordWrapMiniStyle);
+
+            if (maxLayers > 4)
+            {
+                EditorGUILayout.LabelField(
+                    $"提示：检测到地形包含 {maxLayers} 层贴图，前 4 层享受完整积水与光流，第 5 层起自动按默认叠加兼容。",
+                    VRCRainEditorUI.MiniMutedStyle);
+            }
+
+            EditorGUILayout.Space(3f);
+            EditorGUILayout.BeginHorizontal();
+            string scopeTag = selectedTerrains.Count > 0 ? $"选中地形 ({actionTargets.Count})" : $"场景未配置地形 ({actionTargets.Count})";
+            if (GUILayout.Button(
+                new GUIContent($"一键开启地形湿润 · {scopeTag}", "将地形 Material Template 绑定为 M_VRCRain_WetTerrain 并补全雨效贴图，不破坏任何已刷地形贴图。"),
+                GUILayout.Height(24f)))
+            {
+                int applied = ApplyWetTerrainToTargets(actionTargets);
+                if (applied > 0)
+                {
+                    SetFeedback($"已为 {applied} 个 Unity 地形开启湿润与顺坡流水（已刷好的地形贴图全部保留，Ctrl+Z 可撤回）。", VRCRainEditorUI.StatusKind.Ok);
+                }
+                else
+                {
+                    SetFeedback("未找到 VRCRain/Terrain/LitWetTerrain Shader，请检查插件完整导入。", VRCRainEditorUI.StatusKind.Error);
+                }
+            }
+
+            if (wetCount > 0)
+            {
+                if (GUILayout.Button(
+                    new GUIContent("选中材质调参", "在 Project 中定位并选中 M_VRCRain_WetTerrain，方便微调积水与坡面流水。"),
+                    EditorStyles.miniButtonLeft, GUILayout.Width(82f), GUILayout.Height(24f)))
+                {
+                    Material tm = null;
+                    for (int i = 0; i < actionTargets.Count; i++)
+                    {
+                        if (actionTargets[i] != null && actionTargets[i].materialTemplate != null
+                            && actionTargets[i].materialTemplate.shader != null
+                            && actionTargets[i].materialTemplate.shader.name == WetTerrainShaderName)
+                        {
+                            tm = actionTargets[i].materialTemplate;
+                            break;
+                        }
+                    }
+                    if (tm != null)
+                    {
+                        Selection.activeObject = tm;
+                        EditorGUIUtility.PingObject(tm);
+                    }
+                }
+                if (GUILayout.Button(
+                    new GUIContent("恢复默认", "清除地形自定义材质，恢复 Unity 默认地形材质（Ctrl+Z 可撤回）。"),
+                    EditorStyles.miniButtonRight, GUILayout.Width(60f), GUILayout.Height(24f)))
+                {
+                    int restored = RestoreDefaultTerrainMaterial(actionTargets);
+                    SetFeedback($"已将 {restored} 个地形恢复为默认地形材质。", VRCRainEditorUI.StatusKind.Ok);
+                }
+            }
+            EditorGUILayout.EndHorizontal();
             EditorGUILayout.EndVertical();
         }
 
@@ -584,6 +682,30 @@ namespace VRCRain.Editor
             Debug.Log($"[VRCRain] Sealed {sealedCount} roof mesh(es) with exact-fit NoRainBlocker.");
         }
 
+        [MenuItem("GameObject/VRCRain/一键开启地形湿润 (保留已刷贴图)", false, 14)]
+        public static void MenuApplyWetTerrainSelection(MenuCommand menuCommand)
+        {
+            if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            List<Terrain> terrains = CollectSelectedTerrains(true);
+            if (terrains.Count == 0) terrains = FindNonWetSceneTerrains();
+            if (terrains.Count == 0)
+            {
+                EditorUtility.DisplayDialog("VRCRain 地形湿润", "未在当前选中项或场景中找到需要配置的 Unity Terrain 地形。", "知道了");
+                return;
+            }
+            int applied = ApplyWetTerrainToTargets(terrains);
+            Debug.Log($"[VRCRain] Enabled LitWetTerrain on {applied} Terrain(s) while preserving all painted TerrainLayers.");
+        }
+
+        [MenuItem("CONTEXT/Terrain/VRCRain: 一键开启地形湿润 (保留已刷贴图)", false, 300)]
+        public static void MenuContextTerrainWet(MenuCommand cmd)
+        {
+            Terrain t = cmd.context as Terrain;
+            if (t == null) return;
+            int applied = ApplyWetTerrainToTargets(new List<Terrain> { t });
+            Debug.Log($"[VRCRain] Enabled LitWetTerrain on Terrain '{t.name}' (applied={applied}).");
+        }
+
         // --- Project Window Right-Click Material Context Menus (Assets/VRCRain/...) ---
         [MenuItem("Assets/VRCRain/一键添加湿润效果 (原地升级)", false, 2000)]
         public static void MenuAssetsConvertMaterialsInPlace()
@@ -693,6 +815,140 @@ namespace VRCRain.Editor
         {
             // Unity invokes GameObject/* context MenuItems once per selected object; guard so we execute only once!
             return menuCommand != null && menuCommand.context != null && Selection.activeObject != menuCommand.context;
+        }
+
+        /// <summary>
+        /// Checks whether a VRCRainWeatherController has valid, active OverheadOcclusionCamera & RenderTexture bindings.
+        /// </summary>
+        public static bool IsWeatherRigOcclusionHealthy(VRCRainWeatherController ctrl, out string diagnostic)
+        {
+            diagnostic = null;
+            if (ctrl == null) { diagnostic = "场景未找到雨天主控。"; return false; }
+            if (ctrl.occlusionDepthCamera == null)
+            {
+                diagnostic = "缺少顶视深度相机（OcclusionDepthCamera）引用，所有屋顶与防雨空气墙都会漏雨。";
+                return false;
+            }
+            if (!ctrl.occlusionDepthCamera.gameObject.activeInHierarchy)
+            {
+                diagnostic = "子物体 OverheadOcclusionCamera 被禁用，屋顶防漏雨无法工作。";
+                return false;
+            }
+            if (ctrl.occlusionDepthTexture == null)
+            {
+                diagnostic = "缺少深度贴图（RT_VRCRain_HeightDepth）引用，所有屋顶与防雨空气墙都会漏雨。";
+                return false;
+            }
+            if (ctrl.occlusionDepthCamera.targetTexture != ctrl.occlusionDepthTexture)
+            {
+                diagnostic = "OverheadOcclusionCamera 的 Target Texture 与主控引用不一致，点击一键修复即可同步。";
+                return false;
+            }
+            if (!ctrl.useOverheadOcclusion)
+            {
+                diagnostic = "主控的「屋顶防漏雨」开关当前处于关闭状态，室内将会漏雨。";
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// One-click self-repair for VRCRainWeatherController occlusion camera & RenderTexture bindings
+        /// (recovers or recreates OverheadOcclusionCamera and RT_VRCRain_HeightDepth, syncs Udon proxy, and refreshes SceneView!).
+        /// </summary>
+        public static bool AutoRepairWeatherRigOcclusion(VRCRainWeatherController ctrl)
+        {
+            if (ctrl == null) return false;
+
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Auto-Repair VRCRain Overhead Occlusion");
+
+            // 1. Recover or recreate OverheadOcclusionCamera
+            Camera occCam = ctrl.occlusionDepthCamera;
+            if (occCam == null)
+            {
+                Transform camT = ctrl.transform.Find("OverheadOcclusionCamera");
+                if (camT != null) occCam = camT.GetComponent<Camera>();
+                if (occCam == null) occCam = ctrl.GetComponentInChildren<Camera>(true);
+            }
+            if (occCam == null)
+            {
+                GameObject camGO = new GameObject("OverheadOcclusionCamera");
+                camGO.transform.SetParent(ctrl.transform, false);
+                camGO.transform.localPosition = new Vector3(0f, 32f, 0f);
+                camGO.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                occCam = camGO.AddComponent<Camera>();
+                occCam.orthographic = true;
+                occCam.orthographicSize = Mathf.Max(8f, ctrl.occlusionOrthoSize);
+                occCam.nearClipPlane = 0.5f;
+                occCam.farClipPlane = 65f;
+                occCam.clearFlags = CameraClearFlags.SolidColor;
+                occCam.backgroundColor = Color.black;
+                occCam.cullingMask = ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 13) | (1 << 14));
+                occCam.stereoTargetEye = StereoTargetEyeMask.None;
+                occCam.allowHDR = false;
+                occCam.allowMSAA = false;
+                occCam.useOcclusionCulling = false;
+                occCam.depth = -100f;
+                occCam.enabled = false;
+                Undo.RegisterCreatedObjectUndo(camGO, "Recreate OverheadOcclusionCamera");
+            }
+            else if (!occCam.gameObject.activeSelf)
+            {
+                Undo.RecordObject(occCam.gameObject, "Activate OverheadOcclusionCamera");
+                occCam.gameObject.SetActive(true);
+            }
+
+            // 2. Recover or recreate RT_VRCRain_HeightDepth.renderTexture
+            RenderTexture occRT = ctrl.occlusionDepthTexture;
+            if (occRT == null && occCam.targetTexture != null) occRT = occCam.targetTexture;
+            if (occRT == null) occRT = AssetDatabase.LoadAssetAtPath<RenderTexture>(HeightDepthRTPath);
+            if (occRT == null)
+            {
+                EnsureAssetFolder(TexDir);
+                RenderTextureDescriptor desc = new RenderTextureDescriptor(512, 512, RenderTextureFormat.Depth, 24)
+                {
+                    shadowSamplingMode = ShadowSamplingMode.RawDepth,
+                    useMipMap = false,
+                    autoGenerateMips = false,
+                    sRGB = false
+                };
+                occRT = new RenderTexture(desc)
+                {
+                    name = "RT_VRCRain_HeightDepth",
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp,
+                    anisoLevel = 0
+                };
+                AssetDatabase.CreateAsset(occRT, HeightDepthRTPath);
+                AssetDatabase.SaveAssets();
+            }
+
+            Undo.RecordObject(occCam, "Bind OverheadOcclusionCamera TargetTexture");
+            occCam.targetTexture = occRT;
+            occCam.orthographic = true;
+            occCam.aspect = 1.0f;
+            occCam.depth = -100f;
+            occCam.stereoTargetEye = StereoTargetEyeMask.None;
+            occCam.enabled = false;
+            EditorUtility.SetDirty(occCam);
+
+            Undo.RecordObject(ctrl, "Repair VRCRainWeatherController Occlusion Refs");
+            ctrl.occlusionDepthCamera = occCam;
+            ctrl.occlusionDepthTexture = occRT;
+            ctrl.useOverheadOcclusion = true;
+            if (ctrl.occlusionOrthoSize < 4f) ctrl.occlusionOrthoSize = 22f;
+            if (ctrl.occlusionResolution < 64) ctrl.occlusionResolution = 512;
+
+            UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
+            EditorUtility.SetDirty(ctrl);
+
+            Undo.CollapseUndoOperations(undoGroup);
+            VRCRainSceneViewPreview.ForceRefreshNow();
+            SceneView.RepaintAll();
+            Debug.Log($"[VRCRain] Auto-repaired overhead roof occlusion on '{ctrl.gameObject.name}' (Camera='{occCam.name}', RT='{occRT.name}').");
+            return true;
         }
 
         public static List<GameObject> FindSceneNoRainBlockers()
@@ -835,6 +1091,108 @@ namespace VRCRain.Editor
                 }
             }
             return false;
+        }
+
+        private static List<Terrain> CollectSelectedTerrains(bool includeChildren)
+        {
+            List<Terrain> list = new List<Terrain>();
+            HashSet<Terrain> seen = new HashSet<Terrain>();
+            foreach (GameObject sel in Selection.gameObjects)
+            {
+                if (sel == null || !sel.scene.IsValid()) continue;
+                Terrain[] ts = includeChildren ? sel.GetComponentsInChildren<Terrain>(true) : sel.GetComponents<Terrain>();
+                for (int i = 0; i < ts.Length; i++)
+                {
+                    if (ts[i] != null && seen.Add(ts[i])) list.Add(ts[i]);
+                }
+            }
+            return list;
+        }
+
+        private static List<Terrain> FindNonWetSceneTerrains()
+        {
+            List<Terrain> list = new List<Terrain>();
+            foreach (Terrain t in UnityEngine.Object.FindObjectsOfType<Terrain>(true))
+            {
+                if (t == null || !t.gameObject.scene.IsValid()) continue;
+                bool isWet = t.materialTemplate != null && t.materialTemplate.shader != null
+                    && t.materialTemplate.shader.name == WetTerrainShaderName;
+                if (!isWet) list.Add(t);
+            }
+            return list;
+        }
+
+        private static Material EnsureDefaultWetTerrainMaterial()
+        {
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(DefaultWetTerrainMatPath);
+            if (mat != null && mat.shader != null && mat.shader.name == WetTerrainShaderName)
+            {
+                if (HasMissingRainTextures(mat))
+                {
+                    BindDefaultRainTextures(mat, overwriteExisting: false);
+                    EditorUtility.SetDirty(mat);
+                    AssetDatabase.SaveAssets();
+                }
+                return mat;
+            }
+
+            Shader sh = Shader.Find(WetTerrainShaderName);
+            if (sh == null) return null;
+
+            mat = new Material(sh);
+            BindDefaultRainTextures(mat, overwriteExisting: true);
+            EnsureAssetFolder("Assets/VRCRainSystem/Materials");
+            AssetDatabase.CreateAsset(mat, DefaultWetTerrainMatPath);
+            AssetDatabase.SaveAssets();
+            return mat;
+        }
+
+        public static int ApplyWetTerrainToTargets(List<Terrain> terrains)
+        {
+            Material wetTerrainMat = EnsureDefaultWetTerrainMaterial();
+            if (wetTerrainMat == null || terrains == null || terrains.Count == 0) return 0;
+
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Enable VRCRain Wet Terrain");
+
+            int count = 0;
+            for (int i = 0; i < terrains.Count; i++)
+            {
+                Terrain t = terrains[i];
+                if (t == null) continue;
+                Undo.RecordObject(t, "Assign VRCRain Wet Terrain Material");
+                t.materialTemplate = wetTerrainMat;
+                EditorUtility.SetDirty(t);
+                count++;
+            }
+
+            Undo.CollapseUndoOperations(undoGroup);
+            VRCRainSceneViewPreview.ForceRefreshNow();
+            SceneView.RepaintAll();
+            return count;
+        }
+
+        private static int RestoreDefaultTerrainMaterial(List<Terrain> terrains)
+        {
+            if (terrains == null || terrains.Count == 0) return 0;
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Restore Default Terrain Material");
+
+            int count = 0;
+            for (int i = 0; i < terrains.Count; i++)
+            {
+                Terrain t = terrains[i];
+                if (t == null || t.materialTemplate == null) continue;
+                Undo.RecordObject(t, "Restore Default Terrain Material");
+                t.materialTemplate = null;
+                EditorUtility.SetDirty(t);
+                count++;
+            }
+            Undo.CollapseUndoOperations(undoGroup);
+            SceneView.RepaintAll();
+            return count;
         }
 
         private static List<MeshRenderer> CollectSelectedTargetMeshRenderers(

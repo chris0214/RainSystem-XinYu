@@ -263,11 +263,68 @@ namespace VRCRain.Editor
             return next;
         }
 
-        public static void DrawMatSlider(Material mat, string prop, string label, float min, float max, string tooltip = "")
+        /// <summary>
+        /// Blender/Houdini-style soft slider: dragging smoothly stays inside [softMin, softMax],
+        /// while typing in the right-hand numeric box accepts any custom/extreme value within [hardMin, hardMax].
+        /// Out-of-slider custom values tint the numeric box subtly warm gold and never snap back on repaint.
+        /// </summary>
+        public static float DrawSoftSlider(
+            GUIContent label, float value, float softMin, float softMax,
+            float hardMin = 0f, float hardMax = float.PositiveInfinity)
+        {
+            Rect line = EditorGUILayout.GetControlRect(true, EditorGUIUtility.singleLineHeight);
+            Rect controlRect = EditorGUI.PrefixLabel(line, label);
+
+            const float fieldWidth = 54f;
+            const float gap = 5f;
+            float sliderWidth = Mathf.Max(20f, controlRect.width - fieldWidth - gap);
+            Rect sliderRect = new Rect(controlRect.x, controlRect.y + 1f, sliderWidth, controlRect.height - 2f);
+            Rect fieldRect = new Rect(sliderRect.xMax + gap, controlRect.y, fieldWidth, controlRect.height);
+
+            int prevIndent = EditorGUI.indentLevel;
+            EditorGUI.indentLevel = 0;
+
+            float thumbCur = Mathf.Clamp(value, softMin, softMax);
+            EditorGUI.BeginChangeCheck();
+            float thumbNext = GUI.HorizontalSlider(sliderRect, thumbCur, softMin, softMax);
+            bool sliderMoved = EditorGUI.EndChangeCheck();
+
+            bool isCustomExtreme = (value < softMin - 1e-4f) || (value > softMax + 1e-4f);
+            Color prevContentColor = GUI.contentColor;
+            if (isCustomExtreme)
+            {
+                GUI.contentColor = EditorGUIUtility.isProSkin
+                    ? new Color(1.0f, 0.84f, 0.48f, 1f)
+                    : new Color(0.72f, 0.36f, 0.04f, 1f);
+            }
+
+            EditorGUI.BeginChangeCheck();
+            float typedVal = EditorGUI.FloatField(fieldRect, value);
+            bool fieldEdited = EditorGUI.EndChangeCheck();
+
+            GUI.contentColor = prevContentColor;
+            EditorGUI.indentLevel = prevIndent;
+
+            if (sliderMoved)
+            {
+                return thumbNext;
+            }
+            if (fieldEdited)
+            {
+                if (float.IsNaN(typedVal) || float.IsInfinity(typedVal)) return value;
+                return Mathf.Clamp(typedVal, hardMin, hardMax);
+            }
+            return value;
+        }
+
+        public static void DrawMatSlider(
+            Material mat, string prop, string label, float softMin, float softMax, string tooltip = "",
+            float hardMin = float.NegativeInfinity, float hardMax = float.PositiveInfinity)
         {
             if (mat == null || !mat.HasProperty(prop)) return;
+            float effHardMin = float.IsNegativeInfinity(hardMin) ? softMin : hardMin;
             EditorGUI.BeginChangeCheck();
-            float v = EditorGUILayout.Slider(new GUIContent(label, tooltip), mat.GetFloat(prop), min, max);
+            float v = DrawSoftSlider(new GUIContent(label, tooltip), mat.GetFloat(prop), softMin, softMax, effHardMin, hardMax);
             if (EditorGUI.EndChangeCheck())
             {
                 Undo.RecordObject(mat, "Edit " + prop);

@@ -42,7 +42,7 @@ Material:
     m_Floats:
     - _BacklightContrast: 1.24
     - _BacklightDesaturate: 0.16
-    - _BacklightStrength: 1.18
+    - _BacklightStrength: 1.1
     - _DisableGrabRefraction: 1
     - _FakeDoFDistance: 0.35
     - _FarFadeDistance: 38
@@ -55,12 +55,12 @@ Material:
     - _GustSpeed: 0.65
     - _HeadCausticBoost: 1.1
     - _IgnoreUmbrellaShelter: 0
-    - _LightResponse: 1.52
+    - _LightResponse: 1.65
     - _NearClipFade: 1.15
     - _RefractionSpread: 0
     - _SoftParticleFade: 2
     - _SwapStretchUV: 1
     - _UseRoofOcclusion: 1
     m_Colors:
-    - _TintColor: {r: 0.86, g: 0.93, b: 1, a: 0.56}
+    - _TintColor: {r: 0.86, g: 0.93, b: 1, a: 0.42}
   m_BuildTextureStacks: []

@@ -33,21 +33,28 @@ Material:
     - _BaseHeight: 0
     - _DriftSpeed: 0.44
     - _FallbackRain: 1
-    - _FogDensity: 0.068
-    - _HeightFalloff: 0.032
+    - _FogDensity: 0.038
+    - _GroundMistBrightness: 1.4
+    - _GroundMistContrast: 0.3
+    - _GroundMistDensity: 0.115
+    - _GroundMistHeight: 1.9
+    - _GroundMistNoiseScale: 0.052
+    - _GroundMistStartDist: 0.8
+    - _HeightFalloff: 0.038
     - _IndoorSuppress: 0.88
+    - _LocalLightTintStrength: 1.15
     - _MaxDistance: 125
-    - _MaxOpacity: 0.94
+    - _MaxOpacity: 0.88
     - _MieAnisotropy: 0.56
-    - _MieStrength: 0.92
-    - _NoiseContrast: 1.48
+    - _MieStrength: 0.8
+    - _NoiseContrast: 1.42
     - _NoiseScale: 0.022
-    - _PointLightHaloStrength: 0.26
+    - _PointLightHaloStrength: 0.95
     - _RainFallDrift: 0.72
     - _SquallScale: 0.044
-    - _StartDistance: 2.6
+    - _StartDistance: 3.2
     - _UseRoofOcclusion: 1
     m_Colors:
-    - _FogColor: {r: 0.11, g: 0.17, b: 0.26, a: 1}
-    - _HorizonScatterColor: {r: 0.38, g: 0.49, b: 0.64, a: 1}
+    - _FogColor: {r: 0.07, g: 0.11, b: 0.2, a: 1}
+    - _HorizonScatterColor: {r: 0.28, g: 0.38, b: 0.52, a: 1}
   m_BuildTextureStacks: []

@@ -7,9 +7,9 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
         [NoScaleOffset] _VolumeNoise3D ("3D Wind Gust & Squall Volume", 3D) = "gray" {}
 
         [Header(Torrential Density Parallax and Wind Shear)]
-        _TintColor ("Rain Curtain Tint & Master Alpha", Color) = (0.84, 0.91, 1.0, 0.54)
-        _ShellDensity ("Torrential Rain Shell Density", Range(0.0, 4.0)) = 1.95
-        _HorizontalTiling ("Horizontal Sheet Repeat (True mm Rain Scale)", Range(8.0, 64.0)) = 30.0
+        _TintColor ("Rain Curtain Tint & Master Alpha", Color) = (0.84, 0.91, 1.0, 0.42)
+        _ShellDensity ("Torrential Rain Shell Density", Range(0.0, 5.0)) = 1.85
+        _HorizontalTiling ("Horizontal Sheet Repeat (True mm Rain Scale)", Range(8.0, 80.0)) = 36.0
         _VerticalTiling ("Vertical Sheet Repeat (True 20-40cm Streak Scale)", Range(6.0, 32.0)) = 15.0
         _FallSpeed ("Rain Sheet Fall Speed", Range(1.0, 12.0)) = 5.8
         _WindShearScale ("Wind Diagonal Shear Multiplier", Range(0.0, 1.5)) = 0.62
@@ -17,8 +17,9 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
         _SoftDepthFade ("Soft Geometry Depth Fade", Range(0.2, 6.0)) = 1.15
 
         [Header(Optical Lighting and Roof Shelter)]
-        _LightResponse ("Sky, 4-Point-Light & Lightning Response", Range(0.0, 3.0)) = 1.15
-        _BacklightStrength ("Background Optical Transmission", Range(0.0, 3.0)) = 0.95
+        _LightResponse ("Sky, Local Lights & Lightning Response", Range(0.0, 3.0)) = 1.65
+        _BacklightStrength ("Background Optical Transmission", Range(0.0, 3.0)) = 0.92
+        _ShadowVisibility ("Dark Shadow Rain Subtlety", Range(0.05, 1.0)) = 0.34
         [Toggle] _UseRoofOcclusion ("Clip Under Overhead Roofs", Float) = 1.0
     }
 
@@ -44,10 +45,12 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma target 3.5
+            #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
+            #define VRCRAIN_ENABLE_VRCLV
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
             #include "Includes/VRCRain_Common.cginc"
@@ -66,6 +69,7 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
             float _SoftDepthFade;
             float _LightResponse;
             float _BacklightStrength;
+            float _ShadowVisibility;
             float _UseRoofOcclusion;
 
             // 3 nested open vertical mid/far cylinders (r = 5.5m, 11.5m, 21.0m) centered at GroundSplashAnchor:
@@ -141,20 +145,27 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
 
             inline half3 VRCRain_EvalShellLighting(float3 worldPos, float3 V, float caustic)
             {
-                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz);
-                float backMie = pow(saturate(dot(-V, Ldir)), 2.5) * 0.32;
-                half3 lit = _LightColor0.rgb * (0.18 + backMie);
+                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz + float3(0.0, 1e-5, 0.0));
+                float backMie = pow(saturate(dot(-V, Ldir)), 2.5) * 0.34;
+                half3 lit = _LightColor0.rgb * (0.14 + backMie);
 
-                float4 dx = unity_4LightPosX0 - worldPos.x;
-                float4 dy = unity_4LightPosY0 - worldPos.y;
-                float4 dz = unity_4LightPosZ0 - worldPos.z;
-                float4 distSq = max(0.85, dx * dx + dy * dy + dz * dz);
-                float4 atten = 1.0 / (1.0 + distSq * (unity_4LightAtten0 * 1.2 + 0.08));
-                [unroll]
-                for (int k = 0; k < 4; k++)
-                {
-                    lit += unity_LightColor[k].rgb * (atten[k] * (0.38 + 0.65 * caustic));
-                }
+                #if defined(VERTEXLIGHT_ON)
+                    float4 dx = unity_4LightPosX0 - worldPos.x;
+                    float4 dy = unity_4LightPosY0 - worldPos.y;
+                    float4 dz = unity_4LightPosZ0 - worldPos.z;
+                    float4 distSq = max(0.65, dx * dx + dy * dy + dz * dz);
+                    float4 atten = 1.0 / (1.0 + distSq * (unity_4LightAtten0 * 1.10 + 0.08));
+                    [unroll]
+                    for (int k = 0; k < 4; k++)
+                    {
+                        lit += unity_LightColor[k].rgb * (atten[k] * (0.45 + 0.72 * caustic));
+                    }
+                #endif
+
+                // VRC Light Volumes 3D baked radiance + dynamic VRCLV point/spot lights (or Unity Light Probes!)
+                float3 localIrr = VRCRain_SampleLocalSceneRadiance(worldPos);
+                float3 vrclvDyn = VRCRain_EvalVRCLV_DynamicLights(worldPos, V, 0.45, 6u);
+                lit += localIrr * (0.42 + 0.55 * caustic) + vrclvDyn * (0.68 + 0.82 * caustic);
 
                 // Soft-clamped CloudSky / CloudSkyLite Storm Lightning Flash!
                 float flashPwr = 0.0;
@@ -289,10 +300,10 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
                     half4 sA = tex2D(_RainSheetTex, uvA);
                     half4 sB = tex2D(_RainSheetTex, uvB);
 
-                    float layerBWeight = saturate((effDensity - 0.55) * 0.60) * 0.65;
+                    float layerBWeight = saturate((effDensity - 0.45) * 0.65) * 0.82;
                     float aA = sA.a;
                     float aB = sB.a * layerBWeight;
-                    rawMask = saturate(aA + aB - 0.28 * aA * aB);
+                    rawMask = saturate(aA + aB - 0.24 * aA * aB);
                     caustic = max(sA.b, sB.b * layerBWeight);
                     // Real atmospheric perspective: outer distant shells fade softly instead of sharp grey needles!
                     shellWeight = lerp(0.36, 0.15, shellIdx);
@@ -308,7 +319,7 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
                 float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.projPos)));
                 float depthSoft = saturate(_SoftDepthFade * (sceneZ - i.eyeDist));
 
-                float densityAlpha = saturate(effDensity * 0.28) * lerp(0.84, 1.26, saturate((effDensity - 1.0) * 0.45));
+                float densityAlpha = min(effDensity * 0.34, 2.6) * lerp(0.88, 1.45, saturate((effDensity - 1.0) * 0.42));
                 float alpha = rawMask * densityAlpha * gustMod * angleFade * nearFade * depthSoft * roofExp * shellWeight * _TintColor.a;
                 if (alpha <= 0.004)
                 {
@@ -319,10 +330,191 @@ Shader "VRCRain/Atmosphere/ParallaxRainShells"
                 float backBoost = VRCRain_GetBacklightBoost(1.10) * _BacklightStrength;
                 half3 realLit = VRCRain_EvalShellLighting(i.worldPos, V, caustic) * _LightResponse;
 
-                half3 col = (skyTint * (0.42 + 0.48 * caustic) * backBoost + realLit * 0.48) * _TintColor.rgb;
-                half4 finalCol = half4(col, saturate(alpha));
+                // Cinematic light/shadow contrast: quiet subtle threads in dark shadows, vivid backlit curtains under lamps!
+                half litLuma = dot(realLit, half3(0.2126, 0.7152, 0.0722));
+                float shadowGate = lerp(_ShadowVisibility, 1.0, saturate(litLuma * 1.20 + caustic * 0.28));
+                half3 col = (skyTint * (0.20 + 0.32 * caustic) * backBoost * shadowGate + realLit * (0.56 + 0.42 * caustic)) * _TintColor.rgb;
+                float finalAlpha = saturate(alpha * lerp(0.56, 1.05, saturate(litLuma * 1.15 + 0.24)));
+                half4 finalCol = half4(col, finalAlpha);
                 UNITY_APPLY_FOG(i.fogCoord, finalCol);
                 return finalCol;
+            }
+            ENDCG
+        }
+
+        // =========================================================================
+        // PASS 2 (v1.5.0): REAL-TIME UNITY POINT & SPOT LIGHT BACKLIT RAIN CURTAINS!
+        // Lights up falling rain sheets vividly right around every real-time streetlamp / neon light!
+        // =========================================================================
+        Pass
+        {
+            Name "ParallaxRainShellsPointSpotAdd"
+            Tags { "LightMode" = "ForwardAdd" }
+            Blend SrcAlpha One
+            ColorMask RGB
+            Cull Off
+            ZWrite Off
+
+            CGPROGRAM
+            #pragma vertex vertAdd
+            #pragma fragment fragAdd
+            #pragma target 3.5
+            #pragma multi_compile_fwdadd
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+
+            #include "UnityCG.cginc"
+            #include "Lighting.cginc"
+            #include "AutoLight.cginc"
+            #include "Includes/VRCRain_Common.cginc"
+
+            sampler2D _RainSheetTex;
+            UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+
+            float4 _TintColor;
+            float _ShellDensity;
+            float _HorizontalTiling;
+            float _VerticalTiling;
+            float _FallSpeed;
+            float _WindShearScale;
+            float _SoftDepthFade;
+            float _LightResponse;
+            float _UseRoofOcclusion;
+
+            struct appdataAdd
+            {
+                float4 vertex : POSITION;
+                fixed4 color : COLOR;
+                float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2fAdd
+            {
+                float4 pos : SV_POSITION;
+                fixed4 color : COLOR;
+                float3 uvAndShell : TEXCOORD0;
+                float3 worldPos : TEXCOORD1;
+                float4 projPos : TEXCOORD2;
+                float eyeDist : TEXCOORD3;
+                UNITY_FOG_COORDS(4)
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            v2fAdd vertAdd(appdataAdd v)
+            {
+                v2fAdd o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2fAdd, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+
+                float3 localP = v.vertex.xyz;
+                float3 windVel = VRCRain_GetWindVelocity(float3(5.6, 0.0, 2.5));
+                float3 wp = _WorldSpaceCameraPos.xyz + localP;
+                wp.xz -= windVel.xz * (localP.y * 0.045 * _WindShearScale);
+
+                o.pos = UnityWorldToClipPos(wp);
+                o.worldPos = wp;
+                o.uvAndShell = float3(v.uv.x, v.uv.y, v.color.r);
+                o.color = v.color;
+                o.projPos = ComputeScreenPos(o.pos);
+                o.eyeDist = max(0.1, -mul(UNITY_MATRIX_V, float4(wp, 1.0)).z);
+                o.projPos.z = o.eyeDist;
+                UNITY_TRANSFER_FOG(o, o.pos);
+                return o;
+            }
+
+            half4 fragAdd(v2fAdd i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
+                // Skip Directional lights (in ForwardBase), overhead zenith caps, and VR Lite tier!
+                float rainRate = VRCRain_GetIntensity(1.0);
+                float densMul = VRCRain_GetRainDensityMul(1.0);
+                float effDensity = rainRate * _ShellDensity * densMul;
+                if (_WorldSpaceLightPos0.w < 0.5 || i.color.b < 0.5 || effDensity <= 0.02 || VRCRain_GetQualityTier() >= 1.5)
+                {
+                    discard;
+                }
+
+                // Evaluate Unity real-time Point / Spot attenuation early & discard pixels outside light radius!
+                float att = 0.0;
+                #if defined(SPOT)
+                    float4 lc = mul(unity_WorldToLight, float4(i.worldPos, 1.0));
+                    if (lc.z > 0.0)
+                    {
+                        float2 cuv = lc.xy / max(lc.w, 1e-4) + 0.5;
+                        if (all(cuv >= 0.0) && all(cuv <= 1.0))
+                        {
+                            att = tex2Dlod(_LightTexture0, float4(cuv, 0.0, 0.0)).w
+                                * tex2Dlod(_LightTextureB0, float4(dot(lc.xyz, lc.xyz).xx, 0.0, 0.0)).r;
+                        }
+                    }
+                #elif defined(POINT)
+                    float3 lc = mul(unity_WorldToLight, float4(i.worldPos, 1.0)).xyz;
+                    float r2 = dot(lc, lc);
+                    if (r2 < 1.0)
+                    {
+                        att = tex2Dlod(_LightTexture0, float4(r2.xx, 0.0, 0.0)).r;
+                    }
+                #elif defined(POINT_COOKIE)
+                    float3 lc = mul(unity_WorldToLight, float4(i.worldPos, 1.0)).xyz;
+                    float r2 = dot(lc, lc);
+                    if (r2 < 1.0)
+                    {
+                        att = tex2Dlod(_LightTextureB0, float4(r2.xx, 0.0, 0.0)).r * texCUBE(_LightTexture0, lc).w;
+                    }
+                #endif
+
+                if (att <= 0.01)
+                {
+                    discard;
+                }
+
+                float roofExp = (_UseRoofOcclusion > 0.5) ? VRCRain_SampleAirRainExposure(i.worldPos) : 1.0;
+                if (roofExp <= 0.01)
+                {
+                    discard;
+                }
+
+                float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
+                float pitchFade = 1.0 - smoothstep(0.45, 0.78, abs(V.y));
+                float vFade = smoothstep(0.0, 0.10, i.uvAndShell.y) * (1.0 - smoothstep(0.76, 1.0, i.uvAndShell.y));
+                float angleFade = pitchFade * vFade;
+                if (angleFade <= 0.005)
+                {
+                    discard;
+                }
+
+                float shellIdx = i.uvAndShell.z;
+                float circumScale = max(0.095, i.color.g) * 2.20;
+                float uRepeats = max(4.0, floor(_HorizontalTiling * circumScale + 0.5));
+                float uBase = i.uvAndShell.x * uRepeats;
+                float vBase = i.uvAndShell.y * _VerticalTiling;
+                float t = _Time.y * _FallSpeed * lerp(0.78, 1.28, rainRate);
+                float2 uvA = float2(uBase + shellIdx * 0.37, vBase + t * (1.00 + shellIdx * 0.14));
+                half4 sA = tex2D(_RainSheetTex, uvA);
+
+                float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.projPos)));
+                float depthSoft = saturate(_SoftDepthFade * (sceneZ - i.eyeDist));
+                float nearFade = smoothstep(0.95, 2.2, i.eyeDist);
+                float shellWeight = lerp(0.42, 0.18, shellIdx);
+                float densityAlpha = min(effDensity * 0.36, 2.4);
+
+                float alpha = sA.a * densityAlpha * angleFade * nearFade * depthSoft * roofExp * shellWeight * _TintColor.a;
+                if (alpha <= 0.004)
+                {
+                    discard;
+                }
+
+                // Backlit lamp gleam along rain streak caustics!
+                float3 L = normalize(_WorldSpaceLightPos0.xyz - i.worldPos + float3(0.0, 1e-5, 0.0));
+                float fwdScatter = lerp(0.65, 1.45, pow(saturate(dot(-V, L) * 0.5 + 0.5), 2.0));
+                half3 litCol = _LightColor0.rgb * (att * fwdScatter * (0.48 + 0.85 * sA.b) * _LightResponse * 0.62);
+                litCol = litCol / (1.0 + litCol * 0.55);
+                half4 addCol = half4(litCol, saturate(alpha));
+                UNITY_APPLY_FOG_COLOR(i.fogCoord, addCol, fixed4(0, 0, 0, 0));
+                return addCol;
             }
             ENDCG
         }

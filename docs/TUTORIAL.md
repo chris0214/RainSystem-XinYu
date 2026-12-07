@@ -1,4 +1,4 @@
-# VRCRainSystem 使用教程与世界接入指南 (v1.4.1)
+# VRCRainSystem 使用教程与世界接入指南 (v1.5.0)
 
 本教程带你从零开始，在 5 分钟内把 `VRCRainSystem` 完整接入到任意 **VRChat PCVR 世界（Unity 2022.3 Built-in RP + VRChat Worlds SDK3 + UdonSharp）** 中，并涵盖防雨空气墙、一键给任意 Shader（`lilToon`/`lilPBR`/自定义等）加雨水、材质、地形、树叶、屋檐水帘、互动透明伞、天空联动与常见排坑。
 
@@ -26,7 +26,7 @@
 - **Unity**：`2022.3.22f1`（Built-in Render Pipeline）
 - **VRChat Creator Companion (VCC)**：已安装 `VRChat SDK - Worlds 3.x`（内置 UdonSharp）
 - **导入方式**：
-  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.4.1-PCVR-Core.unitypackage` 全选导入；
+  - **Release 包（推荐）**：双击 `VRCRainSystem-v1.5.0-PCVR-Core.unitypackage` 全选导入；
   - **源码仓库**：将仓库中的 `Assets/VRCRainSystem`（连同 `.meta`）复制到工程 `Assets/` 目录。
 - **自动贴图配置**：`VRCRainUmbrellaTexturePostprocessor.cs` 会在导入时自动把 5 层 Flow 2DArray（`T_VRCRain_SlopeFlowArray_2K.png`、`T_VRCRain_UmbrellaFlowArray_2K.png`）、1K 光流运动矢量 2DArray（`T_VRCRain_SlopeMotionArray_1K.png`、`T_VRCRain_UmbrellaMotionArray_1K.png`）与法线贴图配置成正确格式，无需手工改 Import Settings。
 
@@ -128,9 +128,10 @@
 
 ## 5. 给 Unity 原生 Terrain 地形加上湿润与顺坡流水
 
-1. 选中场景中的 `Terrain` 物体。
-2. 在 `Terrain Settings` → `Basic Terrain` → **`Material`** 槽中，拖入 `Assets/VRCRainSystem/Materials/M_VRCRain_WetTerrain.mat`（Shader 为 `VRCRain/Terrain/LitWetTerrain`）。
-3. 你的 Terrain 原有 4 层 `TerrainLayer`（草地、泥土、碎石、道路）贴图与法线会自动生效，同时获得：
+Unity 地形刷的是贴图层（`Terrain Layers`），**不需要**去刷材质球——只需给整个地形设置统一材质模板，你原本刷好的草地、石子、泥土等贴图会 **100% 自动保留**：
+- **一键开启（推荐）**：选中场景中的 `Terrain`（或直接打开控制面板「**快速接入**」页，检测到默认地形会自动出现地形卡片），点击 **「一键开启地形湿润」** 即可；也可以右键 Hierarchy 里的地形 → **`VRCRain -> 一键开启地形湿润 (保留已刷贴图)`**，或在 Inspector 的 Terrain 组件右上角 `⋮` 菜单直接点击。
+- **手动方式**：选中 `Terrain` → 第 5 个齿轮图标 `Terrain Settings` → `Basic Terrain` → 把 `Assets/VRCRainSystem/Materials/M_VRCRain_WetTerrain.mat` 拖入 **`Material`** 槽。
+- 你的 Terrain 原有 4 层 `TerrainLayer` 贴图与法线会自动生效，同时获得：
    - 平缓区域自动积水与镜面反光；
    - 任意曲率山坡自动启用 5 层 Houdini 顺坡水流（山脊无接缝、绝不逆流）；
    - 自动响应屋顶建筑防漏雨遮挡。
@@ -161,6 +162,7 @@
    - **多点曲线 (`Spline`)**：点选「**在场景中连续点选屋檐**」，沿屋檐边缘依次左键布点（右键或 `Esc` 结束）。开启「**平滑曲线**」适配 S 形/圆形屋檐，关闭适配**八角亭/方亭**折角；勾选「**闭合环形**」可一键围出整圈凉亭水帘。
 3. 勾选「**自动测高**」与「**逐段贴合起伏地面**」，水帘底边会自动贴合下方斜坡、台阶或高低地面；若朝向反了勾选「**翻转朝向**」。
 4. 点击「**生成屋檐水帘**」：自动生成沿曲线弯曲的 6×6 Houdini 连续水帘、沿地面弧线分布的 3D 溅水与弹跳水珠、以及沿曲线檐口发射的下落水滴粒子，并自动放进 `Layer 1 (TransparentFX)`。
+5. **角色头肩 + 双手 + 雨伞实时互动（默认开启）**：玩家伸手接屋檐水帘或走入水帘下时，水流会自动贴合手掌、头肩或撑开的雨伞弧面微微向两侧分流，顶部接触处激起一层细微的撞击水花高光，被挡住的下段水帘与正下方地面溅水自然截断；空中落雨同样避开角色身体下方（但不会违和吹干已经湿润的地面）。支持本地玩家双手 + 附近最多 6 名玩家（含本地）自动追踪，零 GC、全自动无需额外配置。
 
 ---
 
@@ -181,7 +183,8 @@
 
 打开 **`Tools -> VRCRain -> 控制面板`**：
 - 顶部紧凑的「天气预设」「本地画质」「视口预览」条在编辑态和 Play Mode 均可即时生效；
-- 5 组按需折叠的参数区覆盖基础天气、天空联动与闪电、体积雾与雨滴光学、屋檐与伞沿水帘、地面与墙面流水，所有专业说明均收进悬停 Tooltip；
+- 5 组按需折叠的参数区覆盖基础天气（第一屏即内置「降雨总密度」「远景雨幕密度/透明」「地面贴地水雾」「地面水花密度」速调条）、天空联动与闪电、体积雾与雨滴光学（含「贴地砸雨雾」「贴地雾高度/起距/亮度/噪波尺度/形态对比」「路灯光晕」「局部光染色」「暗部雨丝克制」）、屋檐与伞沿水帘（含「角色互动」开关、身体/手掌半径、分流强度、接触水花高光，以及编辑态一键「绑定选中角色骨骼」实时预览按钮）、地面与墙面流水（含「水花密度」「硬地面水花」「水花尺寸」「水花透明」「水花滞留」），**所有密度/尺度/强度/风速滑条均采用「软滑条 + 右侧自由输入极值」**：拖动滑条保持合理安全区间，点右侧数字框可直接手填超出滑条上限的极端数值（淡金色提示、不会弹回）；所有专业说明均收进悬停 Tooltip；
+- **零依赖自动兼容 VRC Light Volumes (VRCLV)**：若你的世界安装了开源 `VRC Light Volumes`，雨雾、雨幕、雨丝与水花会自动采样 3D 烘焙体素光场与 VRCLV 点/聚/面光，让贩卖机、霓虹灯箱、路灯与暗巷阴影自然染出电影级局部冷暖氛围；未安装时自动使用 Unity Light Probes 与实时点/聚光灯解析体积光晕。
 - 修改完点击底部右下角「**保存材质修改**」即可落盘。
 
 ---
@@ -213,6 +216,7 @@
 | `VRCRainWeatherController` | `TriggerLightningNow()` | 立刻触发一次多脉冲雷暴闪电 | ✅ 全房间同步 |
 | `VRCRainWeatherController` | `SetWeatherState(rain, wind, tint, backlight)` | 自定义天气状态 | ✅ 全房间同步 |
 | `VRCRainWeatherController` | `ToggleRoofOcclusion()` | 开关屋顶实时防漏雨遮挡 | 本地 |
+| `VRCRainWeatherController` | `ToggleAvatarInteraction()` / `SetAvatarInteractionEnabled(bool)` | 开关角色头肩与双手对雨帘/雨水的实时交互 | 本地 |
 | `VRCRainWeatherController` | `CycleQualityTier()` / `SetQualityTier(0\|1\|2)` | 切换本地画质档位 (`0=Ultra, 1=Balanced, 2=VR Lite`) | 本地 |
 | `VRCRainWeatherController` | `SpawnFootstepRipple(Vector3 worldPos)` | 在指定世界坐标生成一个踩水波纹 | 本地 |
 | `VRCRainUmbrellaController` | `ToggleUmbrella()` / `OpenUmbrella()` / `CloseUmbrella()` | 一键开伞 / 收伞 | ✅ 全房间同步 |

@@ -162,7 +162,7 @@ static const float kVRCRainFlowMaxMotionUV[5] = { 0.04, 0.06, 0.10, 0.13, 0.22 }
 
 inline half4 VRCRain_SampleFlowArrayGrad(float2 atlasUV, float sliceIdx, float2 gdx, float2 gdy)
 {
-#if defined(SHADER_API_D3D11) || defined(SHADER_API_VULKAN) || defined(SHADER_API_METAL) || defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES3)
+#if defined(SHADER_API_D3D11) || defined(SHADER_API_D3D12) || defined(SHADER_API_VULKAN) || defined(SHADER_API_METAL) || defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES3)
     return _FlowRainArray.SampleGrad(sampler_FlowRainArray, float3(atlasUV, sliceIdx), gdx, gdy);
 #else
     return UNITY_SAMPLE_TEX2DARRAY_LOD(_FlowRainArray, float3(atlasUV, sliceIdx), 0.0);
@@ -171,7 +171,7 @@ inline half4 VRCRain_SampleFlowArrayGrad(float2 atlasUV, float sliceIdx, float2 
 
 inline half4 VRCRain_SampleFlowMotionGrad(float2 atlasUV, float sliceIdx, float2 gdx, float2 gdy)
 {
-#if defined(SHADER_API_D3D11) || defined(SHADER_API_VULKAN) || defined(SHADER_API_METAL) || defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES3)
+#if defined(SHADER_API_D3D11) || defined(SHADER_API_D3D12) || defined(SHADER_API_VULKAN) || defined(SHADER_API_METAL) || defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES3)
     return _FlowMotionArray.SampleGrad(sampler_FlowRainArray, float3(atlasUV, sliceIdx), gdx, gdy);
 #else
     return UNITY_SAMPLE_TEX2DARRAY_SAMPLER_LOD(_FlowMotionArray, _FlowRainArray, float3(atlasUV, sliceIdx), 0.0);

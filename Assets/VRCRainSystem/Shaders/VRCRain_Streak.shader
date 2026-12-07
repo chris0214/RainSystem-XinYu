@@ -63,12 +63,14 @@ Shader "VRCRain/Particle/RainStreak"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma target 3.5
+            #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_particles
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #pragma shader_feature_local _VRCRAIN_NO_GRAB
 
+            #define VRCRAIN_ENABLE_VRCLV
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
             #include "Includes/VRCRain_Common.cginc"
@@ -127,35 +129,42 @@ Shader "VRCRain/Particle/RainStreak"
             };
 
             // Per-pixel real scene lighting for falling raindrops:
-            // Drops falling past streetlamps (orange/cyan point lights) catch warm/cool jewel glints,
+            // Drops falling past streetlamps / VRCLV lights catch warm/cool jewel glints,
             // while drops in dark shadow stay naturally transparent & subtle instead of chalk-white!
             inline half3 VRCRain_EvalRaindropLighting(float3 worldPos, float3 N, float3 V, float caustic)
             {
                 // 1. Directional sky/sun forward & side scattering
-                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz);
+                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz + float3(0.0, 1e-5, 0.0));
                 float3 Hdir = normalize(Ldir + V);
                 float specDir = pow(saturate(dot(N, Hdir)), 28.0);
                 float backMie = pow(saturate(dot(-V, Ldir)), 3.0) * 0.45;
-                half3 lit = _LightColor0.rgb * (specDir * 1.10 + backMie + 0.10);
+                half3 lit = _LightColor0.rgb * (specDir * 1.10 + backMie + 0.08);
 
-                // 2. Real 4-Point-Light optical glints (drops sparkle vividly when passing under lamps!)
-                float4 toLightX = unity_4LightPosX0 - worldPos.x;
-                float4 toLightY = unity_4LightPosY0 - worldPos.y;
-                float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
-                float4 distSq = max(0.04, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
-                float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
+                // 2. Real 4-Vertex-Light optical glints (ONLY when VERTEXLIGHT_ON is bound!)
+                #if defined(VERTEXLIGHT_ON)
+                    float4 toLightX = unity_4LightPosX0 - worldPos.x;
+                    float4 toLightY = unity_4LightPosY0 - worldPos.y;
+                    float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
+                    float4 distSq = max(0.04, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
+                    float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
 
-                [unroll]
-                for (int k = 0; k < 4; k++)
-                {
-                    float3 Lk = normalize(float3(toLightX[k], toLightY[k], toLightZ[k]));
-                    float3 Hk = normalize(Lk + V);
-                    float sp = pow(saturate(dot(N, Hk)), 22.0);
-                    // Raindrops scatter nearby lamp light both via refraction (omni glow) and specular rim!
-                    lit += unity_LightColor[k].rgb * (atten[k] * (0.48 + sp * 1.85) * (0.55 + 0.85 * caustic));
-                }
+                    [unroll]
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float3 Lk = normalize(float3(toLightX[k], toLightY[k], toLightZ[k]));
+                        float3 Hk = normalize(Lk + V);
+                        float sp = pow(saturate(dot(N, Hk)), 22.0);
+                        // Raindrops scatter nearby lamp light both via refraction (omni glow) and specular rim!
+                        lit += unity_LightColor[k].rgb * (atten[k] * (0.48 + sp * 1.85) * (0.55 + 0.85 * caustic));
+                    }
+                #endif
 
-                // 3. Subtle Reflection Probe sky reflection + Synchronized CloudSky Storm Lightning Flash!
+                // 3. VRC Light Volumes 3D baked radiance + dynamic VRCLV point/spot lights (or Unity Light Probes!)
+                float3 localIrr = VRCRain_SampleLocalSceneRadiance(worldPos);
+                float3 vrclvDyn = VRCRain_EvalVRCLV_DynamicLights(worldPos, V, 0.48, 8u);
+                lit += localIrr * (0.36 + 0.58 * caustic) + vrclvDyn * (0.65 + 0.95 * caustic);
+
+                // 4. Subtle Reflection Probe sky reflection + Synchronized CloudSky Storm Lightning Flash!
                 float3 R = reflect(-V, N);
                 half4 envSample = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, R, 1.5);
                 half3 envCol = DecodeHDR(envSample, unity_SpecCube0_HDR);
@@ -165,7 +174,7 @@ Shader "VRCRain/Particle/RainStreak"
                 float3 flashCol = VRCRain_EvalStormLightning(-V, flashPwr);
                 lit += flashCol * (0.75 + 0.95 * caustic);
 
-                return lit + envCol * (0.14 + 0.42 * fresnel);
+                return lit + envCol * (0.10 + 0.34 * fresnel);
             }
 
             v2f vert(appdata v)
@@ -281,14 +290,14 @@ Shader "VRCRain/Particle/RainStreak"
                 float glimmer = VRCRain_SampleGlimmer(_VolumeNoise3D, i.worldPos, i.rnd, _GlimmerScale, _GlimmerSpeed);
                 float oscPulse = pow(saturate(dropSample.b), 1.85);
 
-                half3 refractedBody = (bgCol * 0.95 + skyTint * 0.10) * backlightBoost * (0.52 + 0.62 * dropSample.b);
-                half3 oscCaustic    = (realLit * 0.78 + skyTint * (0.34 + 0.56 * bgLuma)) * (dropSample.b * _HeadCausticBoost);
-                half3 crystalGlint  = (skyTint * 0.48 + realLit * 0.68) * (oscPulse * (0.45 + 0.85 * glimmer) * _HeadCausticBoost);
-                half3 sparkle       = (skyTint * 0.45 + realLit * 0.55) * (dropSample.b * glimmer * _GlimmerIntensity) * (0.35 + bgLuma);
+                half3 refractedBody = (bgCol * 0.98 + skyTint * 0.05) * backlightBoost * (0.48 + 0.62 * dropSample.b);
+                half3 oscCaustic    = (realLit * 0.85 + skyTint * (0.20 + 0.58 * bgLuma)) * (dropSample.b * _HeadCausticBoost);
+                half3 crystalGlint  = (skyTint * 0.30 + realLit * 0.78) * (oscPulse * (0.42 + 0.85 * glimmer) * _HeadCausticBoost);
+                half3 sparkle       = (skyTint * 0.32 + realLit * 0.68) * (dropSample.b * glimmer * _GlimmerIntensity) * (0.28 + bgLuma);
 
-                // Translucent optical glass body: subtle in shadow, jewel-bright when backlit or near lamps!
+                // Translucent optical glass body: silky-quiet in dark shadow, jewel-bright when backlit or near lamps!
                 half litLuma = dot(realLit, half3(0.2126, 0.7152, 0.0722));
-                float opticalVis = lerp(0.56, 0.98, saturate(dropSample.b * 0.72 + litLuma * 0.52 + bgLuma * 0.35));
+                float opticalVis = lerp(0.30, 0.96, saturate(dropSample.b * 0.65 + litLuma * 0.62 + bgLuma * 0.44));
                 float finalAlpha = saturate(alpha * opticalVis);
 
                 half4 finalCol = half4((refractedBody + oscCaustic * 0.85 + crystalGlint * 0.55 + realLit * 0.24 + sparkle * 0.75) * _TintColor.rgb * i.color.rgb, finalAlpha);

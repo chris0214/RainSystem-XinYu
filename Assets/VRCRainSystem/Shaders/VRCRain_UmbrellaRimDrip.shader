@@ -57,6 +57,7 @@ Shader "VRCRain/Props/UmbrellaRimCurtain"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.5
+            #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_particles
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
@@ -186,25 +187,27 @@ Shader "VRCRain/Props/UmbrellaRimCurtain"
 
             inline half3 EvalUmbrellaWaterLighting(float3 worldPos, float3 N, float3 V, float fresnel)
             {
-                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz);
+                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz + float3(0.0, 1e-5, 0.0));
                 float3 Hdir = normalize(Ldir + V);
                 float specDir = pow(saturate(dot(N, Hdir)), 52.0);
                 half3 lit = _LightColor0.rgb * (specDir * 1.55 + saturate(dot(N, Ldir)) * 0.14);
 
-                float4 toLightX = unity_4LightPosX0 - worldPos.x;
-                float4 toLightY = unity_4LightPosY0 - worldPos.y;
-                float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
-                float4 distSq = max(1e-4, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
-                float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
+                #if defined(VERTEXLIGHT_ON)
+                    float4 toLightX = unity_4LightPosX0 - worldPos.x;
+                    float4 toLightY = unity_4LightPosY0 - worldPos.y;
+                    float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
+                    float4 distSq = max(1e-4, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
+                    float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
 
-                [unroll]
-                for (int k = 0; k < 4; k++)
-                {
-                    float3 Lk = normalize(float3(toLightX[k], toLightY[k], toLightZ[k]));
-                    float3 Hk = normalize(Lk + V);
-                    float sp = pow(saturate(dot(N, Hk)), 38.0);
-                    lit += unity_LightColor[k].rgb * (atten[k] * (sp * 2.25 + saturate(dot(N, Lk)) * 0.12));
-                }
+                    [unroll]
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float3 Lk = normalize(float3(toLightX[k], toLightY[k], toLightZ[k]));
+                        float3 Hk = normalize(Lk + V);
+                        float sp = pow(saturate(dot(N, Hk)), 38.0);
+                        lit += unity_LightColor[k].rgb * (atten[k] * (sp * 2.25 + saturate(dot(N, Lk)) * 0.12));
+                    }
+                #endif
 
                 float3 R = reflect(-V, N);
                 half4 envSample = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, R, 0.35);

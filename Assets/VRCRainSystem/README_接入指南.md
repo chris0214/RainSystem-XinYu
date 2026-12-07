@@ -1,4 +1,4 @@
-# VRCRainSystem v1.4.1 — VRChat PCVR 世界快速接入指南
+# VRCRainSystem v1.5.0 — VRChat PCVR 世界快速接入指南
 
 一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11）** 的 100% 自包含写实降雨系统（零外部依赖）。核心雨滴、水花、体积雨雾、屋檐水帘、斜坡 5 层光流流水与可开合日系透明雨伞均由 Houdini 22 离线烘焙与程序化生成。
 
@@ -19,7 +19,9 @@
      - **转为湿润 PBR（替换 Shader）**：适合 `Standard` / 普通 PBR 材质，自动克隆并迁移原贴图与参数至 `VRCRain/Surface/LitWetSurface`，补齐 4 张雨效贴图且零额外 DrawCall。
 5. **其他模块（预设 / 地形 / 树叶 / 屋檐 / 透明伞）**：
    - **开箱预设**：`Presets/PolyHavenCC0/` 内含 5 套 CC0 湿润建筑材质预设，拖上即用。
-   - **Unity 原生 Terrain**：把地形材质设为 `Materials/M_VRCRain_WetTerrain.mat`（`VRCRain/Terrain/LitWetTerrain`）。
+   - **电影级氛围与 VRC Light Volumes 自动兼容（v1.5.0）**：体积雨雾升级为「0~1.9m 贴地砸雨细雾（连续写实湿地面水汽底罩 + 顺风拉伸平滑 3D FBM 阵雨薄雾带，自动贴合地形坡度、室外自动开启防漏入室内）+ 高空远景雾」双层结构，支持实时 Point/Spot 灯光解析体积光晕；零依赖自动兼容开源 **VRC Light Volumes (VRCLV)** 3D 烘焙体素光场（未安装时自动回退 Unity Light Probes），暗处雨丝自动退隐、遇灯背光通透发亮；地面水花收细为真实雨滴比例并大幅拓宽 3 层加密网格覆盖。打开控制面板第一屏「基础天气与风场」即可直接调节**降雨总密度、远景雨幕密度/透明、地面贴地水雾与地面水花密度**，且全面板采用「软滑条 + 右侧数字框自由手填极值」设计（拖动保证常规合理区间，手填数字可直达极端风格化参数）。
+   - **多人角色头肩 + 双手与屋檐雨帘 / 雨水实时交互（v1.5.0）**：默认自动开启，零额外碰撞开销实时追踪本地玩家头肩与双手、附近最多 5 名其他玩家头肩（24m 内）以及最多 4 把已撑开透明伞。伸手探进屋檐水帘或走入雨帘时，水流会自动绕开手掌与头肩向两侧分流、上方接触处激起细微溅水高光、下方雨水与落点水花顺畅截断；同时自然遮挡空中落雨，且绝不违和吹干脚下湿地面。在控制面板「屋檐与伞沿水帘」区可调互动半径/分流强度，也支持编辑态一键绑定测试角色骨骼实时预览。
+   - **Unity 原生 Terrain（保留已刷图层）**：在控制面板「**快速接入**」页直接点 **「一键开启地形湿润」**（或 Hierarchy 右键地形 → `VRCRain -> 一键开启地形湿润 (保留已刷贴图)`，或在 Terrain 组件右上角 `⋮` 菜单点击，也可手动把地形 `Material` 设为 `Materials/M_VRCRain_WetTerrain.mat`），**原有 Terrain Layers 笔刷贴图 100% 保留，后续仍可继续刷地表贴图**。
    - **树叶 / 灌木**：材质切为 **`VRCRain/Foliage/LitWetFoliage`**（示例：`Materials/M_VRCRain_DemoWetFoliage.mat`），支持暴风摇摆、雨滴打叶微颤与屋顶干湿遮挡。
    - **屋檐水帘**：拖入 `Prefabs/VRCRain_EaveDripStrip.prefab`，或打开 **`Tools -> VRCRain -> 屋檐拉线工具`**，支持直线/斜屋檐、**中式飞檐翘角（两点弧线 + 竖向拱度/水平弧度）**以及**圆形/八角亭多点曲线与闭合环形**一键生成。
    - **多人同步可开合透明伞**：拖入 `Prefabs/VRCRain_ClearUmbrella.prefab`（已配好 `VRC_Pickup` 竖直 `ExactGripPoint` + `Layer 13 Pickup` 防撞触发器 + `VRCObjectSync` + Houdini 三帧真实机械 BlendShape），将 `ShelterCenter` 拖入控制器的 `Umbrella Canopies`（最多 4 把），并把控制器拖入伞的 `weatherController`。举伞按 VR 扳机 / 桌面左键即可全房间同步开合（只挡空中雨丝与溅水，不会违和吹干地面水洼）。

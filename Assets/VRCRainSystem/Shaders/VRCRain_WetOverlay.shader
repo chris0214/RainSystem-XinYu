@@ -79,6 +79,7 @@ Shader "VRCRain/Overlay/WetRainOverlay"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.5
+            #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
             #pragma shader_feature_local _VRCRAIN_QUALITY_HIGH _VRCRAIN_QUALITY_LITE
@@ -224,26 +225,28 @@ Shader "VRCRain/Overlay/WetRainOverlay"
                     col += _LightColor0.rgb * (specDir * (0.28 + 1.15 * smoothness) * _OverlaySpecularBoost);
                 }
 
-                // 3. 4 real VRChat point lights (streetlamps & neons glint across ripples & wall rivulets!)
-                float4 toLightX = unity_4LightPosX0 - worldPos.x;
-                float4 toLightY = unity_4LightPosY0 - worldPos.y;
-                float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
-                float4 distSq = max(1e-4, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
-                float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
+                // 3. 4 real VRChat vertex point lights (ONLY when VERTEXLIGHT_ON is bound!)
+                #if defined(VERTEXLIGHT_ON)
+                    float4 toLightX = unity_4LightPosX0 - worldPos.x;
+                    float4 toLightY = unity_4LightPosY0 - worldPos.y;
+                    float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
+                    float4 distSq = max(1e-4, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
+                    float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
 
-                [unroll]
-                for (int k = 0; k < 4; k++)
-                {
-                    float3 toL = float3(toLightX[k], toLightY[k], toLightZ[k]);
-                    float lLen = length(toL);
-                    float3 Lk = (lLen > 1e-4) ? (toL / lLen) : float3(0.0, 1.0, 0.0);
-                    float nl = saturate(dot(N, Lk));
-                    float3 hkSum = Lk + V;
-                    float hkLen = length(hkSum);
-                    float3 Hk = (hkLen > 1e-4) ? (hkSum / hkLen) : N;
-                    float sp = pow(saturate(dot(N, Hk)), specPow * 0.75) * nl;
-                    col += unity_LightColor[k].rgb * (atten[k] * sp * (0.45 + 1.35 * smoothness) * _OverlaySpecularBoost);
-                }
+                    [unroll]
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float3 toL = float3(toLightX[k], toLightY[k], toLightZ[k]);
+                        float lLen = length(toL);
+                        float3 Lk = (lLen > 1e-4) ? (toL / lLen) : float3(0.0, 1.0, 0.0);
+                        float nl = saturate(dot(N, Lk));
+                        float3 hkSum = Lk + V;
+                        float hkLen = length(hkSum);
+                        float3 Hk = (hkLen > 1e-4) ? (hkSum / hkLen) : N;
+                        float sp = pow(saturate(dot(N, Hk)), specPow * 0.75) * nl;
+                        col += unity_LightColor[k].rgb * (atten[k] * sp * (0.45 + 1.35 * smoothness) * _OverlaySpecularBoost);
+                    }
+                #endif
 
                 return col;
             }

@@ -79,11 +79,18 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _DripAspect: 1
+    - _DripDensity: 1
     - _DripScale: 0.92
+    - _DripSlopeStart: 0.08
     - _DripSpeed: 0.26
     - _DripStrength: 0.9
+    - _DripTrailDarken: 0.42
+    - _DripTrailGloss: 0.95
     - _EnableWallDrips: 1
+    - _FlowLayerBias: 0
     - _FlowMotionScale: 1
+    - _FootRippleStrength: 1
     - _LocalPuddleFallback: 0.75
     - _LocalRainFallback: 0.8
     - _LocalWetnessFallback: 0.85
@@ -96,8 +103,10 @@ Material:
     - _NormalScale2: 1
     - _NormalScale3: 1
     - _PuddleCoverage: 0.76
+    - _PuddleFlatten: 0.98
     - _PuddleScale: 0.085
     - _PuddleSharpness: 8.5
+    - _PuddleSmoothness: 0.98
     - _PuddleTintStrength: 0.34
     - _RippleCrestHighlight: 0.22
     - _RippleSpeed: 1.18
@@ -111,6 +120,7 @@ Material:
     - _Smoothness3: 0.18
     - _UseRoofOcclusion: 1
     - _WetDarkening: 0.44
+    - _WetSmoothness: 0.62
     - _WindRippleSpeed: 0.48
     - _WindRippleStrength: 0
     - _WindRippleTiling: 0.85

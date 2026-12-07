@@ -85,13 +85,14 @@ namespace VRCRain.Editor
             {
                 Undo.RecordObject(ctrl, "Apply VRCRain Preset " + label);
                 ctrl.targetRainIntensity = rain;
-                ctrl.rainDensityMultiplier = (rain > 0.9f) ? 1.65f : ((rain > 0.5f) ? 1.25f : 0.85f);
+                ctrl.rainDensityMultiplier = (rain > 0.9f) ? 2.35f : ((rain > 0.5f) ? 1.85f : 1.00f);
                 ctrl.targetWindVelocity = wind;
                 ctrl.targetSkyAmbientTint = skyTint;
                 ctrl.targetBacklightBoost = backlight;
                 if (EditorApplication.isPlaying)
                 {
                     ctrl.SetWeatherState(rain, wind, skyTint, backlight);
+                    ctrl.SetRainDensityMultiplier(ctrl.rainDensityMultiplier);
                 }
                 else
                 {
@@ -105,22 +106,19 @@ namespace VRCRain.Editor
             }
 
             Material matSky = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_OvercastSkybox.mat");
-            if (matSky != null)
+            if (matSky != null && RenderSettings.skybox == matSky)
             {
                 matSky.SetFloat("_Exposure", skyExposure);
                 EditorUtility.SetDirty(matSky);
             }
 
-            Material matDrip = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/M_VRCRain_RoofDrip.mat");
-            if (matDrip != null && matDrip.HasProperty("_CurtainDensity"))
-            {
-                matDrip.SetFloat("_CurtainDensity", curtainDensity);
-                EditorUtility.SetDirty(matDrip);
-            }
+            // NOTE: Never overwrite M_VRCRain_RoofDrip._CurtainDensity to 0 on Clear preset!
+            // VRCRain_RoofDrip.shader automatically scales smoothly with global rainRate via _WeatherDensityLink,
+            // so manual rain intensity sliders continue working seamlessly after clicking Clear!
 
             VRCRainSceneViewPreview.ForceRefreshNow();
             VRCRainSceneViewPreview.SyncPreviewParticlesNow();
-            Debug.Log($"[VRCRain] Applied preset: {label} (Rain={rain:0.00}, Wind=({wind.x:0.0},{wind.z:0.0}), CurtainDensity={curtainDensity:0.00})");
+            Debug.Log($"[VRCRain] Applied preset: {label} (Rain={rain:0.00}, DensMul={(ctrl != null ? ctrl.rainDensityMultiplier : 1f):0.00}, Wind=({wind.x:0.0},{wind.z:0.0}))");
         }
 
         private static void UpdateParticleVelocityAndRate(ParticleSystem ps, float rate, Vector3 wind, float minMul, float maxMul)

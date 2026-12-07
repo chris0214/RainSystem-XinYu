@@ -39,7 +39,7 @@ namespace VRCRain.Editor
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 DrawField("targetRainIntensity", "降雨强度", "目标降雨强度（0 ~ 1）。");
-                DrawField("rainDensityMultiplier", "密度倍率", "粒子与雨幕整体密度倍率（0.2 ~ 4.0x）。");
+                DrawField("rainDensityMultiplier", "降雨总密度", "粒子、远景雨幕与暴雨微水花的全局密度倍率（默认 0.2~5.0x，支持手填更高极值）。");
                 DrawField("targetWindVelocity", "目标风速", "世界空间风向与风速（m/s）。");
                 DrawField("targetSkyAmbientTint", "环境色调", "雨天环境冷暖色调。");
                 DrawField("targetBacklightBoost", "逆光增益", "雨滴受背景光和路灯照亮的亮度增益。");
@@ -99,6 +99,25 @@ namespace VRCRain.Editor
                 VRCRainEditorUI.DrawDivider(3f);
                 DrawField("umbrellaCanopies", "互动雨伞槽位", "最多注册 4 把雨伞的 ShelterCenter 节点，屏蔽伞下空雨与水花。");
                 DrawField("umbrellaShelterRadius", "伞下遮蔽半径");
+
+                VRCRainEditorUI.DrawDivider(3f);
+                SerializedProperty avProp = serializedObject.FindProperty("enableAvatarInteraction");
+                if (avProp != null)
+                {
+                    EditorGUILayout.PropertyField(avProp, new GUIContent("角色挡雨与雨帘互动", "开启后，角色头肩与双手会实时挡断并分流屋檐雨帘，同时遮挡空中落雨（不会吹干地面）。"));
+                    if (avProp.boolValue)
+                    {
+                        EditorGUI.indentLevel++;
+                        DrawField("avatarBodyRadius", "头肩遮挡半径");
+                        DrawField("avatarHandRadius", "手部接水半径");
+                        DrawField("curtainPartingStrength", "雨帘分流幅度");
+                        DrawField("curtainContactSplashRim", "接触水雾高光");
+                        DrawField("extraAvatarProxies", "预览/NPC 头节点");
+                        DrawField("previewHandLeft", "编辑态预览左手");
+                        DrawField("previewHandRight", "编辑态预览右手");
+                        EditorGUI.indentLevel--;
+                    }
+                }
                 EditorGUILayout.EndVertical();
             }
 
@@ -163,7 +182,19 @@ namespace VRCRain.Editor
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
-                if (!EditorApplication.isPlaying)
+                if (ctrl.volumetricFogRenderer != null)
+                {
+                    ctrl.volumetricFogRenderer.enabled = (ctrl.qualityTier <= 1);
+                }
+                if (EditorApplication.isPlaying)
+                {
+                    ctrl.SetQualityTier(ctrl.qualityTier);
+                    ctrl.SetWeatherState(ctrl.targetRainIntensity, ctrl.targetWindVelocity, ctrl.targetSkyAmbientTint, ctrl.targetBacklightBoost);
+                    ctrl.SetRainDensityMultiplier(ctrl.rainDensityMultiplier);
+                    ctrl.SetRoofOcclusionEnabled(ctrl.useOverheadOcclusion);
+                    ctrl.SetAvatarInteractionEnabled(ctrl.enableAvatarInteraction);
+                }
+                else
                 {
                     UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
                     EditorUtility.SetDirty(ctrl);

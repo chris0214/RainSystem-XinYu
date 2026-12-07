@@ -53,19 +53,28 @@ Material:
     m_Ints: []
     m_Floats:
     - _BumpScale: 1.15
+    - _DripAspect: 1
+    - _DripDensity: 1
     - _DripScale: 1
+    - _DripSlopeStart: 0.08
     - _DripSpeed: 0.26
     - _DripStrength: 0.92
+    - _DripTrailDarken: 0.42
+    - _DripTrailGloss: 0.95
     - _EnableWallDrips: 1
     - _FallbackPuddle: 0.78
     - _FallbackRain: 0.78
     - _FallbackWetness: 0.88
+    - _FlowLayerBias: 0
     - _FlowMotionScale: 1
+    - _FootRippleStrength: 1
     - _Glossiness: 0.18
     - _Metallic: 0
     - _PuddleCoverage: 0.78
+    - _PuddleFlatten: 0.98
     - _PuddleScale: 0.095
     - _PuddleSharpness: 8.5
+    - _PuddleSmoothness: 0.98
     - _PuddleTintStrength: 0.36
     - _RippleCrestHighlight: 0.2
     - _RippleSpeed: 1.18
@@ -77,6 +86,7 @@ Material:
     - _UseRoofOcclusion: 1
     - _VRCRAIN_QUALITY: 0
     - _WetDarkening: 0.42
+    - _WetSmoothness: 0.62
     - _WindRippleSpeed: 0.35
     - _WindRippleStrength: 0
     - _WindRippleTiling: 0.85

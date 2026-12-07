@@ -10,10 +10,10 @@ namespace VRCRain
     {
         [Header("1. Weather Target State (Can be driven by CloudSky / CloudSkyLite)")]
         [Range(0f, 1f)] public float targetRainIntensity = 1.0f;
-        [Range(0.2f, 4.0f)] public float rainDensityMultiplier = 1.65f;
+        [Min(0f)] public float rainDensityMultiplier = 2.35f;
         public Vector3 targetWindVelocity = new Vector3(5.6f, 0f, 2.5f);
         public Color targetSkyAmbientTint = new Color(0.60f, 0.70f, 0.85f, 1f);
-        [Range(0f, 3f)] public float targetBacklightBoost = 1.48f;
+        [Min(0f)] public float targetBacklightBoost = 1.48f;
 
         [Header("2. Physical Wetting & Drying Rates")]
         public float rainTransitionSpeed = 0.65f;
@@ -32,11 +32,11 @@ namespace VRCRain
 
         [Header("4. Particle Systems")]
         public ParticleSystem rainStreakParticles;
-        public float maxStreakEmission = 15000f;
+        public float maxStreakEmission = 19000f;
         public ParticleSystem rainFineFieldParticles;
-        public float maxFineFieldEmission = 8000f;
+        public float maxFineFieldEmission = 9200f;
         public ParticleSystem rainJewelDropParticles;
-        public float maxJewelDropEmission = 5200f;
+        public float maxJewelDropEmission = 5800f;
         public ParticleSystem rainCurtainParticles;
         public float maxCurtainEmission = 0f;
         public ParticleSystem groundSplashParticles;
@@ -67,8 +67,8 @@ namespace VRCRain
 
         [Header("7. CloudSky-Synchronized Multi-Stroke Storm Lightning")]
         public bool enableStormLightning = true;
-        [Range(0f, 2.5f)] public float stormLightningIntensity = 1.45f;
-        [Range(0.04f, 0.6f)] public float stormLightningFrequency = 0.16f;
+        [Min(0f)] public float stormLightningIntensity = 1.45f;
+        [Min(0.01f)] public float stormLightningFrequency = 0.16f;
         public Color stormLightningColor = new Color(0.74f, 0.86f, 1.0f, 1f);
 
         [Header("8. Avatar Footstep Puddle Ripples")]
@@ -87,7 +87,21 @@ namespace VRCRain
         [Header("10. Dynamic Handheld Umbrella Shelter (Up to 4 Umbrellas)")]
         [Tooltip("Assign umbrella canopy rim center Transforms (e.g. ClearUmbrella/ShelterCenter) for instant waterproof rain shelter!")]
         public Transform[] umbrellaCanopies;
-        [Range(0.3f, 1.5f)] public float umbrellaShelterRadius = 0.66f;
+        [Min(0.05f)] public float umbrellaShelterRadius = 0.66f;
+
+        [Header("11. Multiplayer Avatar & Hand Interaction (Rain & Eave Curtain)")]
+        [Tooltip("Enable real-time avatar head/shoulders & local hands blocking/parting roof eave curtains and air rain (never blow-dries wet streets!)")]
+        public bool enableAvatarInteraction = true;
+        [Min(0.05f)] public float avatarBodyRadius = 0.28f;
+        [Min(0.02f)] public float avatarHandRadius = 0.13f;
+        [Min(0f)] public float curtainPartingStrength = 0.20f;
+        [Min(0f)] public float curtainContactSplashRim = 1.15f;
+        [Tooltip("Optional extra head/NPC/test-character Transforms (also used for Editor & Demo preview without VRChat ClientSim)")]
+        public Transform[] extraAvatarProxies;
+        [Tooltip("Optional preview Left Hand Transform (Editor / Demo curtain hand-catching preview)")]
+        public Transform previewHandLeft;
+        [Tooltip("Optional preview Right Hand Transform (Editor / Demo curtain hand-catching preview)")]
+        public Transform previewHandRight;
 
         // Editor Play-Mode sky material snapshot (restores original CloudSky material cleanly on Play exit!)
         private Material _modifiedSkySnapshotMat;
@@ -170,6 +184,28 @@ namespace VRCRain
         private int _idUmbrella1;
         private int _idUmbrella2;
         private int _idUmbrella3;
+        private int _idAvatar0;
+        private int _idAvatar1;
+        private int _idAvatar2;
+        private int _idAvatar3;
+        private int _idAvatar4;
+        private int _idAvatar5;
+        private int _idHandL;
+        private int _idHandR;
+        private int _idAvatarParams;
+
+        // Zero-GC multiplayer avatar tracking buffers (up to 6 nearest players + local hands, 100% UdonSharp safe!)
+        private VRCPlayerApi[] _playersBuf;
+        private float[] _nearDistSq;
+        private Vector3[] _nearHeadPos;
+        private Vector4 _av0;
+        private Vector4 _av1;
+        private Vector4 _av2;
+        private Vector4 _av3;
+        private Vector4 _av4;
+        private Vector4 _av5;
+        private Vector4 _handL;
+        private Vector4 _handR;
 
         private VRCPlayerApi _localPlayer;
 
@@ -216,6 +252,7 @@ namespace VRCRain
             ConfigureOcclusionCameraInitial();
             ApplyQualityTierInternal();
             UpdateTrackingAndOcclusion(true);
+            UpdateAvatarInteraction();
             SyncCloudSkyAtmosphere();
             UpdateStormLightning();
             ApplyParticleRates();
@@ -240,7 +277,7 @@ namespace VRCRain
             if (!syncWeatherOverNetwork) return;
 
             targetRainIntensity = Mathf.Clamp01(_syncedRainIntensity);
-            rainDensityMultiplier = Mathf.Clamp(_syncedDensityMultiplier, 0.2f, 4.0f);
+            rainDensityMultiplier = Mathf.Clamp(_syncedDensityMultiplier, 0f, 25f);
             targetWindVelocity = _syncedWindVelocity;
             targetSkyAmbientTint = _syncedSkyAmbientTint;
             targetBacklightBoost = Mathf.Max(0f, _syncedBacklightBoost);
@@ -316,12 +353,38 @@ namespace VRCRain
             _idUmbrella1 = VRCShader.PropertyToID("_UdonVRCRain_Umbrella1");
             _idUmbrella2 = VRCShader.PropertyToID("_UdonVRCRain_Umbrella2");
             _idUmbrella3 = VRCShader.PropertyToID("_UdonVRCRain_Umbrella3");
+            _idAvatar0 = VRCShader.PropertyToID("_UdonVRCRain_Avatar0");
+            _idAvatar1 = VRCShader.PropertyToID("_UdonVRCRain_Avatar1");
+            _idAvatar2 = VRCShader.PropertyToID("_UdonVRCRain_Avatar2");
+            _idAvatar3 = VRCShader.PropertyToID("_UdonVRCRain_Avatar3");
+            _idAvatar4 = VRCShader.PropertyToID("_UdonVRCRain_Avatar4");
+            _idAvatar5 = VRCShader.PropertyToID("_UdonVRCRain_Avatar5");
+            _idHandL = VRCShader.PropertyToID("_UdonVRCRain_HandL");
+            _idHandR = VRCShader.PropertyToID("_UdonVRCRain_HandR");
+            _idAvatarParams = VRCShader.PropertyToID("_UdonVRCRain_AvatarParams");
             _idsInitialized = true;
         }
 
         private void ConfigureOcclusionCameraInitial()
         {
+            // Runtime self-healing: recover child OverheadOcclusionCamera & targetTexture if Udon proxy refs were cleared during upgrade
+            if (occlusionDepthCamera == null)
+            {
+                Transform camT = transform.Find("OverheadOcclusionCamera");
+                if (camT != null)
+                {
+                    occlusionDepthCamera = camT.GetComponent<Camera>();
+                }
+            }
             if (occlusionDepthCamera == null) return;
+            if (!occlusionDepthCamera.gameObject.activeSelf)
+            {
+                occlusionDepthCamera.gameObject.SetActive(true);
+            }
+            if (occlusionDepthTexture == null && occlusionDepthCamera.targetTexture != null)
+            {
+                occlusionDepthTexture = occlusionDepthCamera.targetTexture;
+            }
             occlusionDepthCamera.orthographic = true;
             occlusionDepthCamera.orthographicSize = occlusionOrthoSize;
             occlusionDepthCamera.depth = -100f;
@@ -377,9 +440,10 @@ namespace VRCRain
                 SyncCloudSkyAtmosphere();
             }
 
-            // 3. Track local player head, footsteps & overhead depth rig
+            // 3. Track local player head, footsteps, multiplayer avatars & overhead depth rig
             UpdateTrackingAndOcclusion(false);
             UpdateFootstepRipples();
+            UpdateAvatarInteraction();
             UpdateStormLightning();
 
             // 4. Drive Particle Systems & Global VRCShader Uniforms
@@ -673,6 +737,150 @@ namespace VRCRain
             else _foot5 = v;
         }
 
+        private void UpdateAvatarInteraction()
+        {
+            _av0 = Vector4.zero;
+            _av1 = Vector4.zero;
+            _av2 = Vector4.zero;
+            _av3 = Vector4.zero;
+            _av4 = Vector4.zero;
+            _av5 = Vector4.zero;
+            _handL = Vector4.zero;
+            _handR = Vector4.zero;
+
+            if (!enableAvatarInteraction) return;
+
+            float bodyR = Mathf.Clamp(avatarBodyRadius, 0.05f, 4.0f);
+            float handR = Mathf.Clamp(avatarHandRadius, 0.02f, 2.0f);
+            int filledSlots = 0;
+
+            if (!Utilities.IsValid(_localPlayer))
+            {
+                _localPlayer = Networking.LocalPlayer;
+            }
+
+            if (Utilities.IsValid(_localPlayer))
+            {
+                // Slot 0: Local player's head/shoulder dome
+                Vector3 localHead = _localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.Head).position;
+                Vector3 localHeadBone = _localPlayer.GetBonePosition(HumanBodyBones.Head);
+                if (localHeadBone != Vector3.zero)
+                {
+                    localHead = localHeadBone;
+                }
+                _av0 = new Vector4(localHead.x, localHead.y + 0.04f, localHead.z, bodyR);
+                filledSlots = 1;
+
+                // Local player's Left & Right hands (for reaching into eave curtains in VR or animated gestures!)
+                Vector3 lh = _localPlayer.GetBonePosition(HumanBodyBones.LeftHand);
+                if (lh == Vector3.zero) lh = _localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.LeftHand).position;
+                if (lh != Vector3.zero) _handL = new Vector4(lh.x, lh.y, lh.z, handR);
+
+                Vector3 rh = _localPlayer.GetBonePosition(HumanBodyBones.RightHand);
+                if (rh == Vector3.zero) rh = _localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.RightHand).position;
+                if (rh != Vector3.zero) _handR = new Vector4(rh.x, rh.y, rh.z, handR);
+
+                // Slots 1..5: Up to 5 nearest remote players within 24m (zero per-frame GC!)
+                if (_playersBuf == null) _playersBuf = new VRCPlayerApi[32];
+                if (_nearDistSq == null) _nearDistSq = new float[5];
+                if (_nearHeadPos == null) _nearHeadPos = new Vector3[5];
+
+                for (int k = 0; k < 5; k++)
+                {
+                    _nearDistSq[k] = 576f; // 24m squared cutoff
+                }
+                int remoteCount = 0;
+                int pCount = VRCPlayerApi.GetPlayerCount();
+                if (pCount > _playersBuf.Length)
+                {
+                    _playersBuf = new VRCPlayerApi[Mathf.Min(pCount + 8, 82)];
+                }
+                VRCPlayerApi.GetPlayers(_playersBuf);
+                int localId = _localPlayer.playerId;
+
+                for (int i = 0; i < _playersBuf.Length; i++)
+                {
+                    VRCPlayerApi p = _playersBuf[i];
+                    if (!Utilities.IsValid(p) || p.playerId == localId) continue;
+
+                    Vector3 rHead = p.GetBonePosition(HumanBodyBones.Head);
+                    if (rHead == Vector3.zero) rHead = p.GetTrackingData(VRCPlayerApi.TrackingDataType.Head).position;
+                    if (rHead == Vector3.zero) rHead = p.GetPosition() + new Vector3(0f, 1.45f, 0f);
+
+                    float dSq = (rHead - localHead).sqrMagnitude;
+                    if (dSq >= 576f) continue;
+
+                    // Insertion into sorted 5-nearest remote slots
+                    int insertAt = -1;
+                    for (int k = 0; k < 5; k++)
+                    {
+                        if (dSq < _nearDistSq[k])
+                        {
+                            insertAt = k;
+                            break;
+                        }
+                    }
+                    if (insertAt >= 0)
+                    {
+                        for (int s = 4; s > insertAt; s--)
+                        {
+                            _nearDistSq[s] = _nearDistSq[s - 1];
+                            _nearHeadPos[s] = _nearHeadPos[s - 1];
+                        }
+                        _nearDistSq[insertAt] = dSq;
+                        _nearHeadPos[insertAt] = rHead;
+                        if (remoteCount < 5) remoteCount++;
+                    }
+                }
+
+                for (int k = 0; k < remoteCount; k++)
+                {
+                    Vector3 rp = _nearHeadPos[k];
+                    Vector4 v = new Vector4(rp.x, rp.y + 0.04f, rp.z, bodyR);
+                    if (filledSlots == 1) _av1 = v;
+                    else if (filledSlots == 2) _av2 = v;
+                    else if (filledSlots == 3) _av3 = v;
+                    else if (filledSlots == 4) _av4 = v;
+                    else if (filledSlots == 5) _av5 = v;
+                    filledSlots++;
+                }
+            }
+            else
+            {
+                // Standalone Editor / Demo fallback for hand previews
+                if (previewHandLeft != null && previewHandLeft.gameObject.activeInHierarchy)
+                {
+                    Vector3 lh = previewHandLeft.position;
+                    _handL = new Vector4(lh.x, lh.y, lh.z, handR);
+                }
+                if (previewHandRight != null && previewHandRight.gameObject.activeInHierarchy)
+                {
+                    Vector3 rh = previewHandRight.position;
+                    _handR = new Vector4(rh.x, rh.y, rh.z, handR);
+                }
+            }
+
+            // Fill remaining avatar slots with optional NPC / test-character proxies
+            if (extraAvatarProxies != null)
+            {
+                int exLen = extraAvatarProxies.Length;
+                for (int i = 0; i < exLen && filledSlots < 6; i++)
+                {
+                    Transform t = extraAvatarProxies[i];
+                    if (t == null || !t.gameObject.activeInHierarchy) continue;
+                    Vector3 p = t.position;
+                    Vector4 v = new Vector4(p.x, p.y + 0.04f, p.z, bodyR);
+                    if (filledSlots == 0) _av0 = v;
+                    else if (filledSlots == 1) _av1 = v;
+                    else if (filledSlots == 2) _av2 = v;
+                    else if (filledSlots == 3) _av3 = v;
+                    else if (filledSlots == 4) _av4 = v;
+                    else if (filledSlots == 5) _av5 = v;
+                    filledSlots++;
+                }
+            }
+        }
+
         private Vector3 GetObserverPosition()
         {
             if (!Utilities.IsValid(_localPlayer))
@@ -751,7 +959,7 @@ namespace VRCRain
 
         private void ApplyParticleRates()
         {
-            float dens = Mathf.Clamp(rainDensityMultiplier, 0.2f, 4.0f);
+            float dens = Mathf.Clamp(rainDensityMultiplier, 0f, 25f);
             float effRate = _currentRain * dens * GetQualityParticleScale();
 
             if (rainStreakParticles != null)
@@ -819,7 +1027,7 @@ namespace VRCRain
             VRCShader.SetGlobalVector(_idSkyTint, new Vector4(_currentSkyTint.r, _currentSkyTint.g, _currentSkyTint.b, _currentBacklight));
 
             VRCShader.SetGlobalVector(_idLightning, new Vector4(_currentFlashDir.x, _currentFlashDir.y, _currentFlashDir.z, _currentFlashPower));
-            VRCShader.SetGlobalVector(_idLightningColor, new Vector4(stormLightningColor.r, stormLightningColor.g, stormLightningColor.b, Mathf.Clamp(rainDensityMultiplier, 0.2f, 4.0f)));
+            VRCShader.SetGlobalVector(_idLightningColor, new Vector4(stormLightningColor.r, stormLightningColor.g, stormLightningColor.b, Mathf.Clamp(rainDensityMultiplier, 0f, 25f)));
             VRCShader.SetGlobalFloat(_idQualityTier, (float)qualityTier);
 
             VRCShader.SetGlobalVector(_idFoot0, _foot0);
@@ -837,7 +1045,7 @@ namespace VRCRain
             if (umbrellaCanopies != null)
             {
                 int uLen = umbrellaCanopies.Length;
-                float rUmb = Mathf.Clamp(umbrellaShelterRadius, 0.3f, 1.5f);
+                float rUmb = Mathf.Clamp(umbrellaShelterRadius, 0.05f, 10.0f);
                 if (uLen > 0 && umbrellaCanopies[0] != null && umbrellaCanopies[0].gameObject.activeInHierarchy)
                 {
                     Vector3 p = umbrellaCanopies[0].position; u0 = new Vector4(p.x, p.y, p.z, rUmb);
@@ -859,6 +1067,20 @@ namespace VRCRain
             VRCShader.SetGlobalVector(_idUmbrella1, u1);
             VRCShader.SetGlobalVector(_idUmbrella2, u2);
             VRCShader.SetGlobalVector(_idUmbrella3, u3);
+
+            VRCShader.SetGlobalVector(_idAvatar0, _av0);
+            VRCShader.SetGlobalVector(_idAvatar1, _av1);
+            VRCShader.SetGlobalVector(_idAvatar2, _av2);
+            VRCShader.SetGlobalVector(_idAvatar3, _av3);
+            VRCShader.SetGlobalVector(_idAvatar4, _av4);
+            VRCShader.SetGlobalVector(_idAvatar5, _av5);
+            VRCShader.SetGlobalVector(_idHandL, _handL);
+            VRCShader.SetGlobalVector(_idHandR, _handR);
+            VRCShader.SetGlobalVector(_idAvatarParams, new Vector4(
+                Mathf.Clamp(curtainPartingStrength, 0f, 2.5f),
+                Mathf.Clamp(curtainContactSplashRim, 0f, 10.0f),
+                2.25f,
+                enableAvatarInteraction ? 1.0f : 0.0f));
 
             if (useOverheadOcclusion && occlusionDepthCamera != null && occlusionDepthTexture != null && _hasCommittedOrigin)
             {
@@ -889,6 +1111,15 @@ namespace VRCRain
                 VRCShader.SetGlobalVector(_idUmbrella1, Vector4.zero);
                 VRCShader.SetGlobalVector(_idUmbrella2, Vector4.zero);
                 VRCShader.SetGlobalVector(_idUmbrella3, Vector4.zero);
+                VRCShader.SetGlobalVector(_idAvatar0, Vector4.zero);
+                VRCShader.SetGlobalVector(_idAvatar1, Vector4.zero);
+                VRCShader.SetGlobalVector(_idAvatar2, Vector4.zero);
+                VRCShader.SetGlobalVector(_idAvatar3, Vector4.zero);
+                VRCShader.SetGlobalVector(_idAvatar4, Vector4.zero);
+                VRCShader.SetGlobalVector(_idAvatar5, Vector4.zero);
+                VRCShader.SetGlobalVector(_idHandL, Vector4.zero);
+                VRCShader.SetGlobalVector(_idHandR, Vector4.zero);
+                VRCShader.SetGlobalVector(_idAvatarParams, Vector4.zero);
             }
             if (directionalSkyLight != null && _hasBaseSunIntensity)
             {
@@ -928,7 +1159,7 @@ namespace VRCRain
 
         public void SetRainDensityMultiplier(float multiplier)
         {
-            rainDensityMultiplier = Mathf.Clamp(multiplier, 0.2f, 4.0f);
+            rainDensityMultiplier = Mathf.Clamp(multiplier, 0f, 25f);
             PublishNetworkState();
         }
 
@@ -1006,6 +1237,18 @@ namespace VRCRain
             SetRoofOcclusionEnabled(!useOverheadOcclusion);
         }
 
+        public void SetAvatarInteractionEnabled(bool enabledState)
+        {
+            enableAvatarInteraction = enabledState;
+            UpdateAvatarInteraction();
+            PushGlobalShaderUniforms();
+        }
+
+        public void ToggleAvatarInteraction()
+        {
+            SetAvatarInteractionEnabled(!enableAvatarInteraction);
+        }
+
         // ====================================================================
         // Built-in Weather Presets (Also callable via SendCustomEvent!)
         // ====================================================================
@@ -1017,19 +1260,19 @@ namespace VRCRain
 
         public void ApplyPresetLightRain()
         {
-            rainDensityMultiplier = 0.85f;
+            rainDensityMultiplier = 1.00f;
             SetWeatherState(0.35f, new Vector3(0.8f, 0f, 0.4f), new Color(0.80f, 0.86f, 0.95f, 1f), 1.05f);
         }
 
         public void ApplyPresetHeavyRain()
         {
-            rainDensityMultiplier = 1.45f;
+            rainDensityMultiplier = 1.85f;
             SetWeatherState(0.78f, new Vector3(1.8f, 0f, 0.9f), new Color(0.72f, 0.80f, 0.92f, 1f), 1.20f);
         }
 
         public void ApplyPresetStorm()
         {
-            rainDensityMultiplier = 1.65f;
+            rainDensityMultiplier = 2.35f;
             SetWeatherState(1.0f, new Vector3(5.6f, 0f, 2.5f), new Color(0.60f, 0.70f, 0.85f, 1f), 1.48f);
         }
     }

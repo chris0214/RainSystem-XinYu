@@ -34,16 +34,17 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BacklightStrength: 1.05
+    - _BacklightStrength: 0.92
     - _FallSpeed: 5.8
     - _GustBreakup: 0.54
-    - _HorizontalTiling: 30
-    - _LightResponse: 1.25
-    - _ShellDensity: 1.18
+    - _HorizontalTiling: 36
+    - _LightResponse: 1.65
+    - _ShadowVisibility: 0.34
+    - _ShellDensity: 1.85
     - _SoftDepthFade: 1.15
     - _UseRoofOcclusion: 1
     - _VerticalTiling: 15
     - _WindShearScale: 0.62
     m_Colors:
-    - _TintColor: {r: 0.84, g: 0.91, b: 1, a: 0.34}
+    - _TintColor: {r: 0.84, g: 0.91, b: 1, a: 0.4}
   m_BuildTextureStacks: []

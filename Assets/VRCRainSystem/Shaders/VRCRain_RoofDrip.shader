@@ -55,6 +55,7 @@ Shader "VRCRain/Particle/RoofEaveDrip"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_particles
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
@@ -157,26 +158,28 @@ Shader "VRCRain/Particle/RoofEaveDrip"
             inline half3 VRCRain_EvalEaveWaterLighting(float3 worldPos, float3 N, float3 V, float fresnel)
             {
                 // 1. Directional sky light specular
-                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz);
+                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz + float3(0.0, 1e-5, 0.0));
                 float3 Hdir = normalize(Ldir + V);
                 float specDir = pow(saturate(dot(N, Hdir)), 52.0);
                 half3 lit = _LightColor0.rgb * (specDir * 1.48 + saturate(dot(N, Ldir)) * 0.14);
 
-                // 2. Real 4-Point-Light GGX-style water glints (orange & cyan lamps illuminate falling droplets!)
-                float4 toLightX = unity_4LightPosX0 - worldPos.x;
-                float4 toLightY = unity_4LightPosY0 - worldPos.y;
-                float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
-                float4 distSq = max(1e-4, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
-                float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
+                // 2. Real 4-Point-Light GGX-style water glints (ONLY when VERTEXLIGHT_ON is bound!)
+                #if defined(VERTEXLIGHT_ON)
+                    float4 toLightX = unity_4LightPosX0 - worldPos.x;
+                    float4 toLightY = unity_4LightPosY0 - worldPos.y;
+                    float4 toLightZ = unity_4LightPosZ0 - worldPos.z;
+                    float4 distSq = max(1e-4, toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ);
+                    float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
 
-                [unroll]
-                for (int k = 0; k < 4; k++)
-                {
-                    float3 Lk = normalize(float3(toLightX[k], toLightY[k], toLightZ[k]));
-                    float3 Hk = normalize(Lk + V);
-                    float sp = pow(saturate(dot(N, Hk)), 38.0);
-                    lit += unity_LightColor[k].rgb * (atten[k] * (sp * 2.15 + saturate(dot(N, Lk)) * 0.12));
-                }
+                    [unroll]
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float3 Lk = normalize(float3(toLightX[k], toLightY[k], toLightZ[k]));
+                        float3 Hk = normalize(Lk + V);
+                        float sp = pow(saturate(dot(N, Hk)), 38.0);
+                        lit += unity_LightColor[k].rgb * (atten[k] * (sp * 2.15 + saturate(dot(N, Lk)) * 0.12));
+                    }
+                #endif
 
                 // 3. Reflection Probe cubemap glossy reflection + Synchronized Storm Lightning Flash!
                 float3 R = reflect(-V, N);
@@ -204,6 +207,16 @@ Shader "VRCRain/Particle/RoofEaveDrip"
                 float flutter = 0.78 + 0.22 * sin(_Time.y * 3.4 + wp.x * 1.7 + wp.z * 1.5 + v.color.r * 6.28318);
                 wp.xz += windVel.xz * (_WindSwayStrength * hangFactor * flutter);
 
+                float3 wN = UnityObjectToWorldNormal(v.normal);
+                float3 wT = UnityObjectToWorldDir(v.tangent.xyz);
+                float3 wB = cross(wN, wT) * v.tangent.w;
+
+                // Subtle 3D curtain bow around nearby avatar head/shoulders, hands & umbrellas!
+                float _vCut, _vDefl, _vRim;
+                float3 _vPush;
+                VRCRain_EvalAvatarCurtainInteraction(wp, wT, windVel.xz, _vCut, _vDefl, _vRim, _vPush);
+                wp += _vPush * hangFactor;
+
                 o.pos = UnityWorldToClipPos(wp);
                 o.worldPos = wp;
                 o.uvAndChain = float4(v.uv.x, v.uv.y, v.chainInfo.x, v.chainInfo.y);
@@ -212,9 +225,6 @@ Shader "VRCRain/Particle/RoofEaveDrip"
                 o.projPos = ComputeScreenPos(o.pos);
                 o.projPos.z = -mul(UNITY_MATRIX_V, float4(wp, 1.0)).z;
 
-                float3 wN = UnityObjectToWorldNormal(v.normal);
-                float3 wT = UnityObjectToWorldDir(v.tangent.xyz);
-                float3 wB = cross(wN, wT) * v.tangent.w;
                 o.worldT = normalize(wT);
                 o.worldB = normalize(wB);
                 o.worldN = normalize(wN);
@@ -312,9 +322,22 @@ Shader "VRCRain/Particle/RoofEaveDrip"
                 float globalY01 = i.uvAndChain.z;
                 float tileH = max(0.25, _TileHeightMeters);
 
-                // Continuous, wrap-free screen-space UV derivatives (eliminates 1-px mipmap seam at tile wraps!)
+                // Multiplayer Avatar (Head/Shoulders + Hands) & Umbrella Curtain Cutoff, Lateral Parting & Contact Rim!
+                float3 windVelFrag = VRCRain_GetWindVelocity(float3(1.6, 0.0, 0.8));
+                float cutVis, uDeflect, contactRim;
+                float3 _unusedPush;
+                VRCRain_EvalAvatarCurtainInteraction(i.worldPos, i.worldT, windVelFrag.xz, cutVis, uDeflect, contactRim, _unusedPush);
+                float contactRimGain = (_UdonVRCRain_AvatarParams.w > 0.5) ? _UdonVRCRain_AvatarParams.y : 1.15;
+                float contactSplash = contactRim * contactRimGain;
+                if (cutVis <= 0.004 && contactSplash <= 0.01)
+                {
+                    discard;
+                }
+
+                // Continuous, wrap-free screen-space UV derivatives (computed BEFORE parting wrap -> zero 1-px mip seams!)
                 float2 ddxUV = float2(ddx(uLocal), -ddx(distM) / tileH);
                 float2 ddyUV = float2(ddy(uLocal), -ddy(distM) / tileH);
+                uLocal = frac(uLocal + uDeflect * flipSign);
 
                 float effFps = _AnimFPS * lerp(0.68, 1.24, rainRate);
                 float basePhase = _Time.y * (effFps / 36.0) + i.color.r;
@@ -359,7 +382,9 @@ Shader "VRCRain/Particle/RoofEaveDrip"
                 float flowWeight = max(0.45, i.color.b) * colGate;
                 float rootClearMod = lerp(1.0, lerp(0.58, 1.08, saturate(normalTilt * 0.65 + specCore * 0.75 + _RootPoolBoost * 0.25)), rootBand);
                 float opticalAlpha = poolAlpha * lerp(0.32, 0.94, pow(saturate(specCore * 0.85 + normalTilt * 0.25), 1.10)) * rootClearMod;
-                float alpha = opticalAlpha * drainActivity * flowWeight * botFade * distFade * _TintColor.a * i.color.a;
+                float baseAlpha = opticalAlpha * drainActivity * flowWeight * botFade * distFade * _TintColor.a * i.color.a;
+                float contactMistAlpha = saturate(contactSplash * (0.28 + 0.48 * poolAlpha)) * drainActivity * distFade * _TintColor.a;
+                float alpha = saturate(baseAlpha * cutVis + contactMistAlpha * (1.0 - baseAlpha * cutVis));
 
                 #if defined(SOFTPARTICLES_ON)
                     float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.projPos)));
@@ -407,9 +432,10 @@ Shader "VRCRain/Particle/RoofEaveDrip"
                 half3 rimSpec = skyTint * (specCore * (0.28 + 0.72 * fresnel) * _SpecularStrength);
                 half3 sparkle = skyTint * (specCore * glimmer * _GlimmerIntensity) * (0.35 + bgLuma);
 
-                // Physical optical glass water body: subtle dark Fresnel edge + crisp refracted scene + real PBR specular!
+                // Physical optical glass water body: subtle dark Fresnel edge + crisp refracted scene + real PBR specular + contact impact mist glint!
                 half3 waterBody = refractedBg * lerp(0.82, 1.06, specCore) * backlightBoost * _TintColor.rgb;
-                half3 col = lerp(waterBody, pbrWaterLit, saturate(0.20 + 0.62 * fresnel)) + rimSpec * 0.48 + sparkle * 0.36;
+                half3 contactGlint = (skyTint * 0.52 + pbrWaterLit * 0.45) * (contactSplash * (0.38 + 0.65 * glimmer) * (0.45 + 0.55 * poolAlpha));
+                half3 col = lerp(waterBody, pbrWaterLit, saturate(0.20 + 0.62 * fresnel)) + rimSpec * 0.48 + sparkle * 0.36 + contactGlint;
 
                 half4 finalCol = half4(col, saturate(alpha));
                 UNITY_APPLY_FOG(i.fogCoord, finalCol);

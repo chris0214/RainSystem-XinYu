@@ -38,6 +38,19 @@ float4 _UdonVRCRain_Umbrella1;
 float4 _UdonVRCRain_Umbrella2;
 float4 _UdonVRCRain_Umbrella3;
 
+// Dynamic Multiplayer Avatar Interaction (up to 6 nearest players' head/shoulder domes + local player left/right hands!)
+// xyz = worldPos of head/shoulder dome (or hand palm), w = radiusMeters (<= 0 inactive)
+float4 _UdonVRCRain_Avatar0;
+float4 _UdonVRCRain_Avatar1;
+float4 _UdonVRCRain_Avatar2;
+float4 _UdonVRCRain_Avatar3;
+float4 _UdonVRCRain_Avatar4;
+float4 _UdonVRCRain_Avatar5;
+float4 _UdonVRCRain_HandL;
+float4 _UdonVRCRain_HandR;
+// x: curtainPartingStrength (m), y: contactSplashRim (0..2), z: avatarRainShieldHeight (m), w: enabledFlag (0 or 1)
+float4 _UdonVRCRain_AvatarParams;
+
 // x: snapped camX, y: camTopY, z: snapped camZ, w: invOrthoDiameter (1 / (2*orthoSize), 0 = disabled)
 float4 _UdonVRCRain_OccOrigin;
 
@@ -287,6 +300,137 @@ inline float VRCRain_SampleUmbrellaExposure(float3 worldPos)
     return e;
 }
 
+// ============================================================================
+// Dynamic Multiplayer Avatar Head/Shoulders + Local Hands Rain & Eave-Curtain Interaction!
+// - Air rain (RainStreak, ParallaxRainShells, Splash): shields player torso/legs cleanly
+//   below head/shoulders & hands without ever blow-drying wet streets under the player's feet!
+// - Roof Eave Curtain (RoofEaveDrip): cuts off water stream below head/shoulders/hands/umbrellas,
+//   smoothly parts & bends streams around both sides, and adds a shimmering contact splash rim!
+// ============================================================================
+inline float VRCRain_EvalSingleAvatarAirRain(float3 worldPos, float4 av, float2 windXZ, float maxDropH)
+{
+    if (av.w <= 0.02) return 1.0;
+    float R = av.w;
+    float dy = av.y - worldPos.y;
+    if (dy < -R * 0.55 || dy > maxDropH) return 1.0;
+
+    float2 shadowCenter = av.xz + windXZ * (clamp(dy, 0.0, maxDropH) * 0.042);
+    float r = length(worldPos.xz - shadowCenter);
+    float radialOut = smoothstep(R * 0.72, R * 1.15, r);
+    float topOut = smoothstep(-0.04, R * 0.45, -dy);
+    return max(radialOut, topOut);
+}
+
+inline float VRCRain_SampleAvatarAirExposure(float3 worldPos)
+{
+    if (_UdonVRCRain_AvatarParams.w < 0.5) return 1.0;
+    float2 windXZ = VRCRain_GetWindVelocity(float3(0.0, 0.0, 0.0)).xz;
+    float dropH = (_UdonVRCRain_AvatarParams.z > 0.2) ? _UdonVRCRain_AvatarParams.z : 2.15;
+    float e = 1.0;
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_Avatar0, windXZ, dropH));
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_Avatar1, windXZ, dropH));
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_Avatar2, windXZ, dropH));
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_Avatar3, windXZ, dropH));
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_Avatar4, windXZ, dropH));
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_Avatar5, windXZ, dropH));
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_HandL,   windXZ, 1.55));
+    e = min(e, VRCRain_EvalSingleAvatarAirRain(worldPos, _UdonVRCRain_HandR,   windXZ, 1.55));
+    return e;
+}
+
+inline void VRCRain_EvalSingleCurtainBlocker(
+    float3 worldPos,
+    float3 tangentWS,
+    float2 windXZ,
+    float4 blk,
+    float partStrength,
+    float maxTrailH,
+    inout float cutVis,
+    inout float uDeflect,
+    inout float contactRim,
+    inout float3 vertPush)
+{
+    if (blk.w <= 0.02) return;
+    float R = blk.w;
+    float dy = blk.y - worldPos.y;
+    if (dy < -R * 1.15 || dy > maxTrailH) return;
+
+    float2 shadowCenter = blk.xz + windXZ * (clamp(dy, 0.0, maxTrailH) * 0.042);
+    float2 dXZ = worldPos.xz - shadowCenter;
+    float r = length(dXZ);
+    if (r > R * 2.4) return;
+
+    // Curved crown silhouette (follows rounded head/shoulders, hand palm, or umbrella dome!)
+    float rn = saturate(r / max(R, 1e-4));
+    float domeLift = sqrt(saturate(1.0 - rn * rn)) * (R * 0.48);
+    float relBelowCrown = (blk.y + domeLift) - worldPos.y;
+
+    // 1. Clean water-curtain cutoff gap directly beneath the blocker
+    float gapR = R * (0.94 + saturate(dy / max(1.0, maxTrailH)) * 0.14);
+    float radialKeep = smoothstep(gapR * 0.72, gapR * 1.16, r);
+    float topKeep = 1.0 - smoothstep(-0.04, 0.11, relBelowCrown);
+    cutVis = min(cutVis, max(radialKeep, topKeep));
+
+    // 2. Smooth lateral parting along curtain tangent + gentle 3D deflection bow around obstacle
+    float belowEnv = smoothstep(-R * 0.55, 0.14, relBelowCrown) * (1.0 - smoothstep(maxTrailH * 0.55, maxTrailH, dy));
+    float sideEnv = exp(-pow(r / max(R * 1.18, 0.05), 2.0)) * belowEnv;
+    float2 tXZ = tangentWS.xz;
+    float tLen = length(tXZ);
+    float2 tDir = (tLen > 1e-4) ? (tXZ / tLen) : float2(1.0, 0.0);
+    float sideSign = dot(dXZ, tDir) / max(r, 0.04);
+    uDeflect -= sideSign * sideEnv * partStrength;
+
+    float2 outDirXZ = (r > 1e-4) ? (dXZ / r) : float2(0.0, 1.0);
+    float pushProfile = exp(-pow(r / max(R * 1.10, 0.05), 2.0))
+                      * smoothstep(-R * 0.45, 0.12, relBelowCrown)
+                      * (1.0 - smoothstep(0.35, 1.65, dy));
+    vertPush.xz += outDirXZ * (pushProfile * R * 0.40);
+
+    // 3. Shimmering splash/mist impact rim along the top curved contact arc!
+    float crownBand = exp(-pow(relBelowCrown / max(0.055, R * 0.28), 2.0));
+    float crownRad = 1.0 - smoothstep(R * 0.65, R * 1.18, r);
+    contactRim = max(contactRim, crownBand * crownRad);
+}
+
+inline void VRCRain_EvalAvatarCurtainInteraction(
+    float3 worldPos,
+    float3 tangentWS,
+    float2 windXZ,
+    out float cutVis,
+    out float uDeflect,
+    out float contactRim,
+    out float3 vertPush)
+{
+    cutVis = 1.0;
+    uDeflect = 0.0;
+    contactRim = 0.0;
+    vertPush = float3(0.0, 0.0, 0.0);
+
+    float partStr = (_UdonVRCRain_AvatarParams.w > 0.5) ? _UdonVRCRain_AvatarParams.x : 0.20;
+
+    // 1. Handheld Umbrellas ALWAYS part & block roof eave curtains!
+    VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Umbrella0, partStr * 1.35, 3.8, cutVis, uDeflect, contactRim, vertPush);
+    VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Umbrella1, partStr * 1.35, 3.8, cutVis, uDeflect, contactRim, vertPush);
+    VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Umbrella2, partStr * 1.35, 3.8, cutVis, uDeflect, contactRim, vertPush);
+    VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Umbrella3, partStr * 1.35, 3.8, cutVis, uDeflect, contactRim, vertPush);
+
+    // 2. Multiplayer Avatar Head/Shoulders + Local Player Hands!
+    if (_UdonVRCRain_AvatarParams.w > 0.5)
+    {
+        float dropH = (_UdonVRCRain_AvatarParams.z > 0.2) ? _UdonVRCRain_AvatarParams.z : 2.35;
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Avatar0, partStr, dropH, cutVis, uDeflect, contactRim, vertPush);
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Avatar1, partStr, dropH, cutVis, uDeflect, contactRim, vertPush);
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Avatar2, partStr, dropH, cutVis, uDeflect, contactRim, vertPush);
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Avatar3, partStr, dropH, cutVis, uDeflect, contactRim, vertPush);
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Avatar4, partStr, dropH, cutVis, uDeflect, contactRim, vertPush);
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_Avatar5, partStr, dropH, cutVis, uDeflect, contactRim, vertPush);
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_HandL,   partStr * 0.90, 2.2, cutVis, uDeflect, contactRim, vertPush);
+        VRCRain_EvalSingleCurtainBlocker(worldPos, tangentWS, windXZ, _UdonVRCRain_HandR,   partStr * 0.90, 2.2, cutVis, uDeflect, contactRim, vertPush);
+    }
+
+    uDeflect = clamp(uDeflect, -0.35, 0.35);
+}
+
 // Building-roof-only exposure with 4-tap PCF & vertical wall normal bias (ignores umbrellas so holding an umbrella
 // never falsely blow-dries soaked outdoor streets, puddles, walls, terrain, or shrubs!).
 inline float VRCRain_SampleBuildingRoofNormal(float3 worldPos, float3 worldNormal)
@@ -372,7 +516,8 @@ inline float VRCRain_SampleAirRainBuildingOnly(float3 worldPos)
 inline float VRCRain_SampleAirRainExposure(float3 worldPos)
 {
     float umbExp = VRCRain_SampleUmbrellaExposure(worldPos);
-    return min(umbExp, VRCRain_SampleAirRainBuildingOnly(worldPos));
+    float avExp  = VRCRain_SampleAvatarAirExposure(worldPos);
+    return min(min(umbExp, avExp), VRCRain_SampleAirRainBuildingOnly(worldPos));
 }
 
 inline float VRCRain_SampleRoofExposureNormal(float3 worldPos, float3 worldNormal)
@@ -409,6 +554,44 @@ inline float VRCRain_SampleRoofExposure(float3 worldPos)
     return VRCRain_SampleRoofExposureNormal(worldPos, float3(0.0, 1.0, 0.0));
 }
 
+// Combined single-tap Overhead Height + Roof Exposure (used by dual-layer Volumetric Fog
+// so ground-hugging rain spray mist auto-tracks sloped streets/terrain with 0 extra texture reads!)
+inline float VRCRain_SampleOverheadHeightAndExposure(float3 worldPos, out float surfaceY, out float hasSurface)
+{
+    surfaceY = 0.0;
+    hasSurface = 0.0;
+    float invDiam = _UdonVRCRain_OccOrigin.w;
+    if (invDiam <= 1e-5)
+    {
+        return 1.0;
+    }
+
+    float2 uv;
+    uv.x = (worldPos.x - _UdonVRCRain_OccOrigin.x) * invDiam + 0.5;
+    uv.y = (worldPos.z - _UdonVRCRain_OccOrigin.z) * invDiam + 0.5;
+
+    float2 edgeDist = min(uv, 1.0 - uv);
+    float boundsFade = saturate(min(edgeDist.x, edgeDist.y) * 16.0);
+    if (boundsFade <= 0.001)
+    {
+        return 1.0;
+    }
+
+    float validHit = 0.0;
+    float topY = VRCRain_DecodeOccDepthToTopY(uv, validHit);
+    surfaceY = topY;
+    hasSurface = validHit * boundsFade;
+    if (validHit < 0.5)
+    {
+        return 1.0;
+    }
+
+    float bias = max(0.05, _UdonVRCRain_OccRange.z);
+    float softness = max(0.05, _UdonVRCRain_OccRange.w);
+    float exposed = saturate((worldPos.y - (topY - bias - softness)) / softness);
+    return lerp(1.0, exposed, boundsFade);
+}
+
 // ============================================================================
 // 3D Volume Glimmer / Scintillation Helper
 // ============================================================================
@@ -418,5 +601,206 @@ inline float VRCRain_SampleGlimmer(sampler3D volumeTex, float3 worldPos, float r
     float g = tex3D(volumeTex, uvw).g;
     return saturate((g - 0.36) * 2.45);
 }
+
+// ============================================================================
+// Zero-Dependency Local Scene Illumination (VRC Light Volumes v2/v3 Auto-Compat + Unity Light Probes!)
+// Enabled in SM 3.5+ atmospheric/particle shaders via #define VRCRAIN_ENABLE_VRCLV.
+// Zero cost (1 scalar branch) when VRCLV is not installed; auto-reads baked 3D voxel light
+// & dynamic VRCLV point/spot/area lights when active, falling back cleanly to Unity Light Probes!
+// ============================================================================
+#if defined(VRCRAIN_ENABLE_VRCLV) && SHADER_TARGET >= 35
+
+uniform float _UdonLightVolumeEnabled;
+uniform float _UdonLightVolumeCount;
+uniform float _UdonLightVolumeAdditiveCount;
+uniform float _UdonLightVolumeAdditiveMaxOverdraw;
+uniform float _UdonLightVolumeProbesBlend;
+uniform float _UdonLightVolumeSharpBounds;
+uniform float _UdonPointLightVolumeCount;
+
+uniform float4x4 _UdonLightVolumeInvWorldMatrix[32];
+uniform float4   _UdonLightVolumeUvwScale[96];
+uniform float4   _UdonLightVolumeColor[32];
+uniform float4   _UdonLightVolumeInvLocalEdgeSmooth[32];
+
+uniform float4   _UdonPointLightVolumePosition[128];
+uniform float4   _UdonPointLightVolumeColor[128];
+uniform float4   _UdonPointLightVolumeDirection[128];
+uniform float4   _UdonPointLightVolumeCustomID[128];
+
+uniform Texture3D _UdonLightVolume;
+uniform SamplerState sampler_UdonLightVolume;
+
+inline float3 VRCRain_VRCLV_SampleL0Atlas(uint volId, float3 localUVW)
+{
+    uint idx = volId * 3u;
+    float4 p0 = _UdonLightVolumeUvwScale[idx];
+    float4 p1 = _UdonLightVolumeUvwScale[idx + 1u];
+    float4 p2 = _UdonLightVolumeUvwScale[idx + 2u];
+    float3 atlasScale = float3(p0.w, p1.w, p2.w);
+    float3 uvw0 = p0.xyz + saturate(localUVW + 0.5) * atlasScale;
+    float3 l0 = _UdonLightVolume.SampleLevel(sampler_UdonLightVolume, uvw0, 0).rgb;
+    return max(float3(0.0, 0.0, 0.0), l0 * _UdonLightVolumeColor[volId].rgb);
+}
+
+inline float VRCRain_VRCLV_EdgeMask(float3 localUVW, uint volId)
+{
+    float3 fade = saturate((0.5 - abs(localUVW)) * _UdonLightVolumeInvLocalEdgeSmooth[volId].xyz);
+    return fade.x * fade.y * fade.z;
+}
+
+// Samples local baked 3D radiance (VRCLV 3D Voxel Atlas when active, or Unity Light Probes L0 otherwise)
+inline float3 VRCRain_SampleLocalSceneRadiance(float3 worldPos)
+{
+    float3 probeL0 = max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+    float3 accum = probeL0;
+
+    [branch] if (_UdonLightVolumeEnabled > 0.5)
+    {
+        uint volCount = min((uint)_UdonLightVolumeCount, 32u);
+        uint addCount = min((uint)_UdonLightVolumeAdditiveCount, volCount);
+        accum = float3(0.0, 0.0, 0.0);
+
+        // 1. Primary regular baked light volume (with smooth edge blend)
+        if (volCount > addCount)
+        {
+            uint idA = addCount;
+            float3 localA = float3(0.0, 0.0, 0.0);
+            [loop]
+            for (; idA < volCount; idA++)
+            {
+                localA = mul(_UdonLightVolumeInvWorldMatrix[idA], float4(worldPos, 1.0)).xyz;
+                if (all(abs(localA) <= 0.5)) break;
+            }
+
+            if (idA >= volCount)
+            {
+                accum = (_UdonLightVolumeProbesBlend > 0.5)
+                    ? probeL0
+                    : VRCRain_VRCLV_SampleL0Atlas(volCount - 1u, localA);
+            }
+            else
+            {
+                float3 colA = VRCRain_VRCLV_SampleL0Atlas(idA, localA);
+                float maskA = VRCRain_VRCLV_EdgeMask(localA, idA);
+                if (maskA >= 0.995 || _UdonLightVolumeSharpBounds > 0.5)
+                {
+                    accum = colA;
+                }
+                else
+                {
+                    uint idB = idA + 1u;
+                    float3 localB = float3(0.0, 0.0, 0.0);
+                    [loop]
+                    for (; idB < volCount; idB++)
+                    {
+                        localB = mul(_UdonLightVolumeInvWorldMatrix[idB], float4(worldPos, 1.0)).xyz;
+                        if (all(abs(localB) <= 0.5)) break;
+                    }
+                    float3 colB = (idB < volCount)
+                        ? VRCRain_VRCLV_SampleL0Atlas(idB, localB)
+                        : ((_UdonLightVolumeProbesBlend > 0.5) ? probeL0 : colA);
+                    accum = lerp(colB, colA, maskA);
+                }
+            }
+        }
+        else
+        {
+            accum = probeL0;
+        }
+
+        // 2. Additive glow volumes (neon windows, vending machines, emissive portals; capped at 4 overdraw)
+        if (addCount > 0u)
+        {
+            uint maxOver = min(max((uint)_UdonLightVolumeAdditiveMaxOverdraw, 1u), 4u);
+            uint hits = 0u;
+            [loop]
+            for (uint aid = 0u; aid < addCount && hits < maxOver; aid++)
+            {
+                float3 localAdd = mul(_UdonLightVolumeInvWorldMatrix[aid], float4(worldPos, 1.0)).xyz;
+                if (all(abs(localAdd) <= 0.5))
+                {
+                    float m = VRCRain_VRCLV_EdgeMask(localAdd, aid);
+                    accum += VRCRain_VRCLV_SampleL0Atlas(aid, localAdd) * m;
+                    hits++;
+                }
+            }
+        }
+    }
+
+    return max(float3(0.0, 0.0, 0.0), accum);
+}
+
+// Samples VRCLV dynamic Point / Spot / Area lights for atmospheric mist & raindrop scattering
+inline float3 VRCRain_EvalVRCLV_DynamicLights(float3 worldPos, float3 viewDirToCam, float hgG, uint maxActive)
+{
+    float3 sumLit = float3(0.0, 0.0, 0.0);
+
+    [branch] if (_UdonLightVolumeEnabled > 0.5 && _UdonPointLightVolumeCount > 0.5)
+    {
+        uint lightCount = min((uint)_UdonPointLightVolumeCount, 128u);
+        uint activeHits = 0u;
+        float g2 = hgG * hgG;
+
+        [loop]
+        for (uint pid = 0u; pid < lightCount && activeHits < maxActive; pid++)
+        {
+            float4 posData = _UdonPointLightVolumePosition[pid];
+            float3 toLight = posData.xyz - worldPos;
+            float distSq = dot(toLight, toLight);
+            float4 cidData = _UdonPointLightVolumeCustomID[pid];
+            float rangeSq = cidData.z;
+            if (rangeSq <= 1e-4 || distSq > rangeSq) continue;
+
+            float4 colData = _UdonPointLightVolumeColor[pid];
+            float invDist = rsqrt(max(distSq, 0.04));
+            float3 L = toLight * invDist;
+
+            float rangeFade = saturate(1.0 - distSq / rangeSq);
+            rangeFade *= rangeFade;
+            float att = rangeFade / (0.65 + distSq * 0.32);
+
+            // Spot light cone attenuation (negative posData.w indicates Spot light in VRCLV protocol)
+            if (posData.w < 0.0)
+            {
+                float4 spotDir = _UdonPointLightVolumeDirection[pid];
+                float cosOuter = (cidData.x < -0.5) ? rsqrt(1.0 + colData.w * colData.w) : colData.w;
+                float cosAng = dot(normalize(spotDir.xyz + float3(0.0, 1e-5, 0.0)), -L);
+                if (cosAng <= cosOuter) continue;
+                float coneFall = saturate((cosAng - cosOuter) / max(0.08, 1.0 - cosOuter));
+                att *= coneFall * coneFall;
+            }
+            else if (colData.w > 1.5)
+            {
+                // Area light (glowing shop windows / vending machines): wider soft volumetric bloom
+                att = rangeFade / (1.0 + distSq * 0.22) * 0.72;
+            }
+
+            // Mild forward-scattering Henyey-Greenstein phase so lamps bloom naturally when looked toward
+            float cosTheta = dot(-viewDirToCam, L);
+            float denom = max(0.08, 1.0 + g2 - 2.0 * hgG * cosTheta);
+            float phase = lerp(0.55, (1.0 - g2) / pow(denom, 1.5), 0.55);
+
+            sumLit += max(float3(0.0, 0.0, 0.0), colData.rgb) * (att * phase);
+            activeHits++;
+        }
+    }
+
+    return sumLit;
+}
+
+#else
+
+inline float3 VRCRain_SampleLocalSceneRadiance(float3 worldPos)
+{
+    return max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+}
+
+inline float3 VRCRain_EvalVRCLV_DynamicLights(float3 worldPos, float3 viewDirToCam, float hgG, uint maxActive)
+{
+    return float3(0.0, 0.0, 0.0);
+}
+
+#endif
 
 #endif // VRCRAIN_COMMON_INCLUDED

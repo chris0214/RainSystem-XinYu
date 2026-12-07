@@ -282,11 +282,53 @@ namespace VRCRain.Editor
                     if (t != null && t.gameObject.activeInHierarchy)
                     {
                         Vector3 p = t.position;
-                        uv = new Vector4(p.x, p.y, p.z, Mathf.Clamp(ctrl.umbrellaShelterRadius, 0.3f, 1.5f));
+                        uv = new Vector4(p.x, p.y, p.z, Mathf.Clamp(ctrl.umbrellaShelterRadius, 0.05f, 10.0f));
                     }
                 }
                 Shader.SetGlobalVector("_UdonVRCRain_Umbrella" + k, uv);
             }
+        }
+
+        private static void PushEditorAvatarGlobals(VRCRainWeatherController ctrl)
+        {
+            bool enabled = ctrl != null && ctrl.enableAvatarInteraction;
+            float bodyR = ctrl != null ? Mathf.Clamp(ctrl.avatarBodyRadius, 0.05f, 4.0f) : 0.28f;
+            float handR = ctrl != null ? Mathf.Clamp(ctrl.avatarHandRadius, 0.02f, 2.0f) : 0.13f;
+
+            for (int k = 0; k < 6; k++)
+            {
+                Vector4 av = Vector4.zero;
+                if (enabled && ctrl.extraAvatarProxies != null && k < ctrl.extraAvatarProxies.Length)
+                {
+                    Transform t = ctrl.extraAvatarProxies[k];
+                    if (t != null && t.gameObject.activeInHierarchy)
+                    {
+                        Vector3 p = t.position;
+                        av = new Vector4(p.x, p.y + 0.04f, p.z, bodyR);
+                    }
+                }
+                Shader.SetGlobalVector("_UdonVRCRain_Avatar" + k, av);
+            }
+
+            Vector4 hl = Vector4.zero;
+            Vector4 hr = Vector4.zero;
+            if (enabled && ctrl.previewHandLeft != null && ctrl.previewHandLeft.gameObject.activeInHierarchy)
+            {
+                Vector3 p = ctrl.previewHandLeft.position;
+                hl = new Vector4(p.x, p.y, p.z, handR);
+            }
+            if (enabled && ctrl.previewHandRight != null && ctrl.previewHandRight.gameObject.activeInHierarchy)
+            {
+                Vector3 p = ctrl.previewHandRight.position;
+                hr = new Vector4(p.x, p.y, p.z, handR);
+            }
+            Shader.SetGlobalVector("_UdonVRCRain_HandL", hl);
+            Shader.SetGlobalVector("_UdonVRCRain_HandR", hr);
+            Shader.SetGlobalVector("_UdonVRCRain_AvatarParams", new Vector4(
+                ctrl != null ? Mathf.Clamp(ctrl.curtainPartingStrength, 0f, 2.5f) : 0.20f,
+                ctrl != null ? Mathf.Clamp(ctrl.curtainContactSplashRim, 0f, 10.0f) : 1.15f,
+                2.25f,
+                enabled ? 1.0f : 0.0f));
         }
 
         private static void OnSceneOpened(Scene scene, OpenSceneMode mode)
@@ -526,7 +568,7 @@ namespace VRCRain.Editor
             {
                 _particlesNeedSync = false;
                 float qScale = (ctrl.qualityTier == 1) ? 0.56f : ((ctrl.qualityTier >= 2) ? 0.28f : 1.0f);
-                float r = Mathf.Clamp01(ctrl.targetRainIntensity) * Mathf.Clamp(ctrl.rainDensityMultiplier, 0.2f, 4.0f) * qScale;
+                float r = Mathf.Clamp01(ctrl.targetRainIntensity) * Mathf.Clamp(ctrl.rainDensityMultiplier, 0f, 25f) * qScale;
                 SyncSinglePreviewEmitter(_previewStreaks, ctrl.rainStreakParticles, r * ctrl.maxStreakEmission, wind, 0.78f, 1.24f);
                 SyncSinglePreviewEmitter(_previewFine, ctrl.rainFineFieldParticles, r * ctrl.maxFineFieldEmission, wind, 0.85f, 1.38f);
                 SyncSinglePreviewEmitter(_previewJewel, ctrl.rainJewelDropParticles, r * ctrl.maxJewelDropEmission, wind, 0.72f, 1.18f);
@@ -534,7 +576,7 @@ namespace VRCRain.Editor
 
             // Update manual / automatic CloudSky-formula lightning pulse & quality tier live in SceneView!
             double mAge = now - _editorFlashStart;
-            float densMul = Mathf.Clamp(ctrl.rainDensityMultiplier, 0.2f, 4.0f);
+            float densMul = Mathf.Clamp(ctrl.rainDensityMultiplier, 0f, 25f);
             Color ltCol = ctrl.stormLightningColor;
             Shader.SetGlobalVector("_UdonVRCRain_LightningColor", new Vector4(ltCol.r, ltCol.g, ltCol.b, densMul));
             Shader.SetGlobalFloat("_UdonVRCRain_QualityTier", (float)Mathf.Clamp(ctrl.qualityTier, 0, 2));
@@ -601,6 +643,8 @@ namespace VRCRain.Editor
             if (ctrl != null && ctrl.isActiveAndEnabled)
             {
                 UpdateLiveRainPreview(ctrl, now);
+                PushEditorUmbrellaGlobals(ctrl);
+                PushEditorAvatarGlobals(ctrl);
             }
             else if (_previewRainRoot != null)
             {
@@ -710,7 +754,7 @@ namespace VRCRain.Editor
             Vector3 snappedOrigin = new Vector3(sx, sy, sz);
 
             float rain = Mathf.Clamp01(ctrl.targetRainIntensity);
-            float densMul = Mathf.Clamp(ctrl.rainDensityMultiplier, 0.2f, 4.0f);
+            float densMul = Mathf.Clamp(ctrl.rainDensityMultiplier, 0f, 25f);
             Vector3 w = ctrl.targetWindVelocity;
             bool rtInvalid = ctrl.occlusionDepthTexture != null && !ctrl.occlusionDepthTexture.IsCreated();
 
@@ -738,8 +782,10 @@ namespace VRCRain.Editor
             _lastUseOcc = ctrl.useOverheadOcclusion;
             _lastOrthoSize = ctrl.occlusionOrthoSize;
 
-            float wet = ctrl.startFullyWet && rain > 0.05f ? Mathf.Clamp01(rain * 1.15f) : 0f;
-            float puddle = ctrl.startFullyWet && rain > 0.05f ? Mathf.Clamp01(rain * 0.95f) : 0f;
+            // Always preview surface wetness/puddles matching targetRainIntensity in Edit Mode
+            // (startFullyWet only controls whether Play Mode starts already wet or ramps up from dry on join!)
+            float wet = rain > 0.02f ? Mathf.Clamp01(rain * 1.15f) : 0f;
+            float puddle = rain > 0.02f ? Mathf.Clamp01(rain * 0.95f) : 0f;
 
             Shader.SetGlobalVector("_UdonVRCRain_Params", new Vector4(rain, wet, puddle, 1.0f));
             Shader.SetGlobalVector("_UdonVRCRain_Wind", new Vector4(w.x, w.y, w.z, w.magnitude));
@@ -751,9 +797,19 @@ namespace VRCRain.Editor
             Shader.SetGlobalVector("_UdonVRCRain_Lightning", ctrl.enableStormLightning ? new Vector4(0.32f, 0.38f, 0.86f, -1.0f) : Vector4.zero);
             PushEditorFootstepGlobals();
             PushEditorUmbrellaGlobals(ctrl);
+            PushEditorAvatarGlobals(ctrl);
 
             Camera srcCam = ctrl.occlusionDepthCamera;
+            if (srcCam == null)
+            {
+                Transform camT = ctrl.transform.Find("OverheadOcclusionCamera");
+                if (camT != null) srcCam = camT.GetComponent<Camera>();
+                if (srcCam == null) srcCam = ctrl.GetComponentInChildren<Camera>(true);
+            }
             RenderTexture occRT = ctrl.occlusionDepthTexture;
+            if (occRT == null && srcCam != null) occRT = srcCam.targetTexture;
+            if (occRT == null) occRT = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/VRCRainSystem/Textures/RT_VRCRain_HeightDepth.renderTexture");
+
             bool rtReady = occRT != null && occRT.width > 0 && occRT.height > 0 && (occRT.IsCreated() || occRT.Create());
             if (ctrl.useOverheadOcclusion && srcCam != null && rtReady)
             {
@@ -867,6 +923,10 @@ namespace VRCRain.Editor
         {
             Shader.SetGlobalVector("_UdonVRCRain_Params", Vector4.zero);
             Shader.SetGlobalVector("_UdonVRCRain_OccOrigin", Vector4.zero);
+            Shader.SetGlobalVector("_UdonVRCRain_AvatarParams", Vector4.zero);
+            for (int k = 0; k < 6; k++) Shader.SetGlobalVector("_UdonVRCRain_Avatar" + k, Vector4.zero);
+            Shader.SetGlobalVector("_UdonVRCRain_HandL", Vector4.zero);
+            Shader.SetGlobalVector("_UdonVRCRain_HandR", Vector4.zero);
             Shader.SetGlobalFloat("_UdonVRCRain_ShowBlockersInEditor", 0.0f);
             _hasPushedPreview = false;
             _forceDirty = true;

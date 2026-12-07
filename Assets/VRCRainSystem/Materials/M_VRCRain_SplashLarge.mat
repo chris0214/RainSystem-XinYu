@@ -42,37 +42,38 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BacklightStrength: 1.1
+    - _BacklightStrength: 0.95
     - _BallisticDuration: 0.38
     - _BallisticSpread: 0.95
     - _BallisticUpSpeed: 2.45
     - _BeadSize: 0.015
-    - _CameraPushOffset: 0.08
+    - _CameraPushOffset: 0.05
     - _CrownScale: 1.05
     - _DisableGrabRefraction: 0
     - _DryStoneKeepRatio: 0.22
     - _DryStoneScale: 0.48
-    - _GlimmerIntensity: 0.8
+    - _GlimmerIntensity: 0.58
     - _HardSurfaceKeepRatio: 0.82
     - _HardSurfaceScale: 0.66
-    - _MaxDrawDistance: 26
-    - _NormalIntensity: 1.75
+    - _MaxDrawDistance: 20
+    - _NormalIntensity: 1.25
     - _PuddleCoverage: 0.72
     - _PuddleScale: 0.095
     - _PuddleSharpness: 9.5
     - _PuddleSplashBoost: 1.35
-    - _ReflectionStrength: 1.35
-    - _RefractionSpread: 0.026
-    - _RimHighlightStrength: 1.15
+    - _ReflectionStrength: 0.88
+    - _RefractionSpread: 0.018
+    - _RimHighlightStrength: 0.74
     - _RippleSpeed: 0.88
     - _RippleTiling: 1.65
     - _SnapMode: 0
     - _SnapToOverheadSurface: 0
     - _SoftParticleFade: 14
+    - _SplashDensity: 1.45
     - _SplashDurationFrac: 0.48
     - _TopDownTilt: 0.28
     - _UseRoofOcclusion: 1
-    - _VerticalLift: 0.04
+    - _VerticalLift: 0.02
     m_Colors:
-    - _TintColor: {r: 0.9, g: 0.95, b: 1, a: 0.92}
+    - _TintColor: {r: 0.88, g: 0.93, b: 1, a: 0.66}
   m_BuildTextureStacks: []
