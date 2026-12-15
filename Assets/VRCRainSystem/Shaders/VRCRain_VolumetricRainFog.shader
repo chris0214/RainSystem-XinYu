@@ -40,6 +40,18 @@ Shader "VRCRain/Atmosphere/VolumetricRainFog"
         _FallbackRain ("Editor Preview Rain Intensity", Range(0.0, 1.0)) = 0.84
     }
 
+    CGINCLUDE
+    // Optional VRCWater ocean height. Opaque objects still occlude the fog first.
+    float4 _UdonVRCWater_WeatherPlane;
+    float VRCRain_LimitFogToOcean(float distanceWS, float cameraY, float rayY)
+    {
+        float height = cameraY - _UdonVRCWater_WeatherPlane.x;
+        if (_UdonVRCWater_WeatherPlane.w > 0.5 && height > 0.0 && rayY < -0.0001)
+            return min(distanceWS, height / max(-rayY, 0.0001));
+        return distanceWS;
+    }
+    ENDCG
+
     SubShader
     {
         Tags
@@ -202,7 +214,7 @@ Shader "VRCRain/Atmosphere/VolumetricRainFog"
 
                 bool isSky = (eyeDepth >= _ProjectionParams.z * 0.985);
                 float sceneWorldDist = isSky ? _MaxDistance : (eyeDepth / cosFwd);
-                float endDist = min(sceneWorldDist, _MaxDistance);
+                float endDist = VRCRain_LimitFogToOcean(min(sceneWorldDist, _MaxDistance), rayOrigin.y, rayDir.y);
                 float effStartDist = lerp(_StartDistance, _StartDistance * 0.68, stormSurge);
                 float nearMistStart = (_GroundMistDensity > 1e-4) ? min(effStartDist, _GroundMistStartDist) : effStartDist;
                 float startDist = min(nearMistStart, endDist);
@@ -483,7 +495,7 @@ Shader "VRCRain/Atmosphere/VolumetricRainFog"
                 float cosFwd = max(0.08, dot(rayDir, camForward));
                 bool isSky = (eyeDepth >= _ProjectionParams.z * 0.985);
                 float sceneWorldDist = isSky ? _MaxDistance : (eyeDepth / cosFwd);
-                float endDist = min(sceneWorldDist, _MaxDistance);
+                float endDist = VRCRain_LimitFogToOcean(min(sceneWorldDist, _MaxDistance), rayOrigin.y, rayDir.y);
                 if (endDist <= 0.25)
                 {
                     return half4(0.0, 0.0, 0.0, 0.0);

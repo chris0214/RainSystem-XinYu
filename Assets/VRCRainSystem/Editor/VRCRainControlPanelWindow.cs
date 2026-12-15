@@ -305,7 +305,7 @@ namespace VRCRain.Editor
         {
             EditorGUILayout.BeginHorizontal(HeaderStyle);
             GUILayout.Label("VRCRain", EditorStyles.boldLabel);
-            GUILayout.Label("v1.5.1", VRCRainEditorUI.MiniMutedStyle);
+            GUILayout.Label("v1.5.2", VRCRainEditorUI.MiniMutedStyle);
             GUILayout.FlexibleSpace();
 
             if (ctrl != null)

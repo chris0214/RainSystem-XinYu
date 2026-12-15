@@ -538,7 +538,10 @@ namespace VRCRain.Editor
 
         private static void UpdateLiveRainPreview(VRCRainWeatherController ctrl, double now)
         {
-            if (!LiveRainEnabled || ctrl == null || ctrl.targetRainIntensity <= 0.01f)
+            float previewRain = 0f;
+            Vector3 wind = Vector3.zero;
+            if (LiveRainEnabled && ctrl != null) ctrl.ReadPreviewWeather(out previewRain, out wind);
+            if (previewRain <= 0.01f)
             {
                 if (_previewRainRoot != null)
                 {
@@ -585,7 +588,6 @@ namespace VRCRain.Editor
 
             // Position preview emitter upwind right above the SceneView camera (6.2m height so drops fall ALL the way to floor!)
             Vector3 camPos = sv.camera.transform.position;
-            Vector3 wind = ctrl.targetWindVelocity;
             Vector3 targetPos = camPos + new Vector3(
                 -wind.x * ctrl.windUpstreamLeadFactor,
                 ctrl.emitterHeightOffset,
@@ -596,7 +598,7 @@ namespace VRCRain.Editor
             {
                 _particlesNeedSync = false;
                 float qScale = (ctrl.qualityTier == 1) ? 0.56f : ((ctrl.qualityTier >= 2) ? 0.28f : 1.0f);
-                float r = Mathf.Clamp01(ctrl.targetRainIntensity) * Mathf.Clamp(ctrl.rainDensityMultiplier, 0f, 25f) * qScale;
+                float r = previewRain * Mathf.Clamp(ctrl.rainDensityMultiplier, 0f, 25f) * qScale;
                 SyncSinglePreviewEmitter(_previewStreaks, ctrl.rainStreakParticles, r * ctrl.maxStreakEmission, wind, 0.78f, 1.24f);
                 SyncSinglePreviewEmitter(_previewFine, ctrl.rainFineFieldParticles, r * ctrl.maxFineFieldEmission, wind, 0.85f, 1.38f);
                 SyncSinglePreviewEmitter(_previewJewel, ctrl.rainJewelDropParticles, r * ctrl.maxJewelDropEmission, wind, 0.72f, 1.18f);
@@ -781,9 +783,8 @@ namespace VRCRain.Editor
             float sy = Mathf.Round(center.y * 0.5f) * 2.0f + ctrl.occlusionCameraHeight;
             Vector3 snappedOrigin = new Vector3(sx, sy, sz);
 
-            float rain = Mathf.Clamp01(ctrl.targetRainIntensity);
+            ctrl.ReadPreviewWeather(out float rain, out Vector3 w, out Color tint);
             float densMul = Mathf.Clamp(ctrl.rainDensityMultiplier, 0f, 25f);
-            Vector3 w = ctrl.targetWindVelocity;
             bool rtInvalid = ctrl.occlusionDepthTexture != null && !ctrl.occlusionDepthTexture.IsCreated();
 
             bool changed = _forceDirty
@@ -818,7 +819,6 @@ namespace VRCRain.Editor
             EnsureSafeVRCLVFallbackTexture();
             Shader.SetGlobalVector("_UdonVRCRain_Params", new Vector4(rain, wet, puddle, 1.0f));
             Shader.SetGlobalVector("_UdonVRCRain_Wind", new Vector4(w.x, w.y, w.z, w.magnitude));
-            Color tint = ctrl.targetSkyAmbientTint;
             Shader.SetGlobalVector("_UdonVRCRain_SkyTint", new Vector4(tint.r, tint.g, tint.b, ctrl.targetBacklightBoost));
             Color ltCol = ctrl.stormLightningColor;
             Shader.SetGlobalVector("_UdonVRCRain_LightningColor", new Vector4(ltCol.r, ltCol.g, ltCol.b, densMul));

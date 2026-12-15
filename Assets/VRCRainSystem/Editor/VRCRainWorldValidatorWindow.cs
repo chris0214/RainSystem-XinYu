@@ -483,7 +483,7 @@ namespace VRCRain.Editor
             string outPath = EditorUtility.SaveFilePanel(
                 "导出 VRCRainSystem UnityPackage",
                 Directory.GetParent(Application.dataPath)?.FullName ?? Application.dataPath,
-                "VRCRainSystem-v1.5.1-PCVR-Core.unitypackage",
+                "VRCRainSystem-v1.5.2-PCVR-Core.unitypackage",
                 "unitypackage");
             if (string.IsNullOrEmpty(outPath)) return;
 

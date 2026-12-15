@@ -1,4 +1,13 @@
-# VRCRainSystem v1.5.1 — VRChat PCVR 世界快速接入指南
+# VRCRainSystem v1.5.2 — VRChat PCVR 世界快速接入指南
+
+**[v1.5.2 · 降雨跟随实时天空](https://github.com/chris0214/RainSystem-XinYu/releases/tag/v1.5.2)**
+
+在心雨控制器中将 `CloudSky Sync Mode` 设为 `2`，将 `Linked Sky Material` 留空，即可跟随场景当前的 CloudSky 或 CloudSkyLite 天空。
+
+雨量、风和雨雾颜色随天空变化。批量调整湿润材质时会跳过两套天空、雨窗和水面。
+
+由龙娘ChatGPT6.3Astra 协助DEBUG~爱你喵
+
 
 一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11）** 的 100% 自包含写实降雨系统（零外部依赖）。核心雨滴、水花、体积雨雾、屋檐水帘、斜坡 5 层光流流水与可开合日系透明雨伞均由 Houdini 22 离线烘焙与程序化生成。
 

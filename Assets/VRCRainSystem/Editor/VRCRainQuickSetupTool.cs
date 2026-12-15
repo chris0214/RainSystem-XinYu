@@ -1071,6 +1071,16 @@ namespace VRCRain.Editor
             return go;
         }
 
+        // These shaders own their rendering passes. A material migration or an extra
+        // overlay mesh would break the water, glass or sky, even if its asset is renamed.
+        private static bool IsWeatherEffectShader(string name)
+        {
+            return name.StartsWith("VRCWater/", StringComparison.Ordinal)
+                || name.StartsWith("VRChat/RainWindow/", StringComparison.Ordinal)
+                || name.StartsWith("CloudSky/", StringComparison.Ordinal)
+                || name.StartsWith("CloudSkyLite/", StringComparison.Ordinal);
+        }
+
         private static bool IsBlockerOrOverlay(Renderer r)
         {
             if (r == null) return true;
@@ -1083,7 +1093,7 @@ namespace VRCRain.Editor
                 Material m = mats[i];
                 if (m == null || m.shader == null) continue;
                 string sn = m.shader.name;
-                if (sn == NoRainShaderName || sn == OverlayShaderName ||
+                if (IsWeatherEffectShader(sn) || sn == NoRainShaderName || sn == OverlayShaderName ||
                     sn.Contains("RoofEaveDrip") || sn.Contains("UmbrellaRimCurtain") ||
                     sn.Contains("ClearUmbrellaCanopy") || sn.Contains("RainWindow") ||
                     sn.Contains("VolumetricRainFog") || sn.Contains("ParallaxRainShells"))
@@ -1536,7 +1546,7 @@ namespace VRCRain.Editor
             for (int i = 0; i < targets.Count; i++)
             {
                 MeshRenderer srcMr = targets[i];
-                if (srcMr == null) continue;
+                if (IsBlockerOrOverlay(srcMr)) continue;
                 MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
                 if (srcMf == null || srcMf.sharedMesh == null) continue;
 
@@ -1626,7 +1636,7 @@ namespace VRCRain.Editor
             for (int i = 0; i < targets.Count; i++)
             {
                 MeshRenderer srcMr = targets[i];
-                if (srcMr == null) continue;
+                if (IsBlockerOrOverlay(srcMr)) continue;
                 MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
                 if (srcMf == null || srcMf.sharedMesh == null) continue;
 
@@ -1739,7 +1749,7 @@ namespace VRCRain.Editor
                 for (int s = 0; s < mats.Length; s++)
                 {
                     Material orig = mats[s];
-                    if (orig == null) continue;
+                    if (orig == null || IsSystemNonSurfaceVRCRainMaterial(orig)) continue;
 
                     if (orig.shader != null && orig.shader.name.StartsWith("VRCRain/", StringComparison.Ordinal))
                     {
@@ -1783,6 +1793,7 @@ namespace VRCRain.Editor
         {
             if (mat == null || mat.shader == null) return false;
             string sn = mat.shader.name;
+            if (IsWeatherEffectShader(sn) || sn.StartsWith("VRCSnow/", StringComparison.Ordinal)) return true;
             if (!sn.StartsWith("VRCRain/", StringComparison.Ordinal)) return false;
             return sn != WetSurfaceShaderName && sn != WetFoliageShaderName && sn != WetTerrainShaderName;
         }
